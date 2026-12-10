@@ -46,7 +46,7 @@ import { SavedHoroscopeService } from '../services/savedHoroscopeService';
 import { TeluguPdfReportGenerator } from '../services/teluguPdfReportGenerator';
 import { useTheme } from '../context/ThemeContext';
 import { useI18n } from '../i18n';
-import { Screen, AppBar, SegmentedControl } from '../components/ui';
+import { Screen, AppBar, SegmentedControl, EmptyState } from '../components/ui';
 import {
   ChartHeroHeader,
   ChartsSection,
@@ -98,6 +98,7 @@ export const ChartResultScreen: React.FC<Props> = ({
   const [gochar, setGochar] = useState<GocharAnalysis | null>(null);
   const [dashas, setDashas] = useState<DashaPeriod[]>([]);
   const [isSaved, setIsSaved] = useState(false);
+  const [calcError, setCalcError] = useState<string | null>(null);
 
   // 4 Primary Tab Groups
   const [activeTab, setActiveTab] = useState<ResultTab>('charts');
@@ -108,6 +109,7 @@ export const ChartResultScreen: React.FC<Props> = ({
 
   const calculateAll = async () => {
     setLoading(true);
+    setCalcError(null);
     try {
       const res = await AstroEngine.calculateChart(birthData);
       const moon = res.chartData.planets.find(p => p.name === 'Moon') || res.chartData.planets[1];
@@ -126,7 +128,9 @@ export const ChartResultScreen: React.FC<Props> = ({
       setGochar(gc);
       setDashas(dList);
     } catch (e: any) {
-      Alert.alert(t('common.error'), e?.message || 'Calculation error');
+      // Birth details are personal data, so only the error message is logged.
+      console.error('[ChartResult] calculation failed:', e?.message || e);
+      setCalcError(e?.message || (isTe ? 'గణనలో లోపం' : 'Calculation error'));
     } finally {
       setLoading(false);
     }
@@ -243,7 +247,15 @@ export const ChartResultScreen: React.FC<Props> = ({
             )}
           </ScrollView>
         </View>
-      ) : null}
+      ) : (
+        <EmptyState
+          icon="⚠️"
+          title={t('common.error')}
+          description={calcError || (isTe ? 'గణనలో లోపం' : 'Calculation error')}
+          actionTitle={isTe ? 'మళ్లీ ప్రయత్నించండి' : 'Try again'}
+          onAction={calculateAll}
+        />
+      )}
     </Screen>
   );
 };

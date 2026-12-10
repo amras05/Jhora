@@ -34,6 +34,7 @@ import { PanchangaService } from '../../services/panchangaService';
 import { ClassicalAstrologyService } from '../../services/classicalAstrologyService';
 import { useTheme } from '../../context/ThemeContext';
 import { useI18n } from '../../i18n';
+import { formatLatLon } from '../../hooks/usePlaceSearch';
 import { radius, spacing } from '../../theme/tokens';
 
 if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {
@@ -47,7 +48,10 @@ interface Props {
 
 export const ClassicalDetailsSection: React.FC<Props> = ({ chartData, panchanga }) => {
   const { colors, isDark } = useTheme();
-  const { isTe } = useI18n();
+  const { t, isTe } = useI18n();
+  // Telugu text is unchanged; English replaces it when the app language is English.
+  const L = (te: string, en: string) => (isTe ? te : en);
+  const lordLabel = L('అధిపతి', 'Lord');
 
   // Accordion open/close states (default all open so user immediately sees all details)
   const [openSections, setOpenSections] = useState<Record<string, boolean>>({
@@ -164,98 +168,101 @@ export const ClassicalDetailsSection: React.FC<Props> = ({ chartData, panchanga 
     <View style={styles.container}>
       {/* ── 1. జనన వివరములు (Janana Vivaramulu) ── */}
       <View style={[styles.accordionCard, { borderColor: headerBorder, backgroundColor: cardBg }]}>
-        {renderAccordionHeader('జనన వివరములు', 'janana')}
+        {renderAccordionHeader(L('జనన వివరములు', 'Birth Details'), 'janana')}
         {openSections.janana && (
           <View style={styles.accordionBody}>
-            {renderDataRow('పేరు (Name):', birth.name || 'జాతకుడు', false, false, true)}
-            {renderDataRow('జన్మ తేదీ (Date of Birth):', TeluguPdfReportGenerator.formatDate(birth.dateTime), false, true)}
-            {renderDataRow('జన్మ సమయము (Time):', formatTime(birth.dateTime), false, false)}
-            {renderDataRow('జన్మ స్థలము (Place):', birth.placeName, false, true)}
-            {renderDataRow('అక్షాంశం / రేఖాంశం:', `${birth.latitude.toFixed(2)}° N, ${birth.longitude.toFixed(2)}° E`, false, false)}
-            {renderDataRow('ఆయనాంశము (Ayanamsa):', `లాహిరి (${formatDms(chartData.ayanamsa)})`, false, true)}
-            {renderDataRow('జన్మ లగ్నము (Ascendant):', `${AstroConstants.rashisTelugu[chartData.ascendant.rashiIndex]} (${formatDms(chartData.ascendant.degreesInRashi)})`, false, false, true)}
-            {renderDataRow('జన్మ రాశి (Moon Sign):', `${AstroConstants.rashisTelugu[moon.rashiIndex]} (${formatDms(moon.degreesInRashi)})`, false, true, true)}
-            {renderDataRow('జన్మ నక్షత్రం (Nakshatra):', `${nakName} (${nakPada}వ పాదం)`, false, false, true)}
-            {renderDataRow('సూర్య రాశి (Sun Sign):', `${AstroConstants.rashisTelugu[sun.rashiIndex]} (${formatDms(sun.degreesInRashi)})`, true, true)}
+            {renderDataRow(L('పేరు (Name):', 'Name:'), birth.name || L('జాతకుడు', 'Native'), false, false, true)}
+            {renderDataRow(L('జన్మ తేదీ (Date of Birth):', 'Date of Birth:'), TeluguPdfReportGenerator.formatDate(birth.dateTime), false, true)}
+            {renderDataRow(L('జన్మ సమయము (Time):', 'Time of Birth:'), formatTime(birth.dateTime), false, false)}
+            {renderDataRow(L('జన్మ స్థలము (Place):', 'Place of Birth:'), birth.placeName, false, true)}
+            {renderDataRow(L('అక్షాంశం / రేఖాంశం:', 'Latitude / Longitude:'), formatLatLon(birth.latitude, birth.longitude), false, false)}
+            {renderDataRow(L('ఆయనాంశము (Ayanamsa):', 'Ayanamsa:'), `${L('లాహిరి', 'Lahiri')} (${formatDms(chartData.ayanamsa)})`, false, true)}
+            {renderDataRow(L('జన్మ లగ్నము (Ascendant):', 'Ascendant:'), `${AstroConstants.rashisTelugu[chartData.ascendant.rashiIndex]} (${formatDms(chartData.ascendant.degreesInRashi)})`, false, false, true)}
+            {renderDataRow(L('జన్మ రాశి (Moon Sign):', 'Moon Sign:'), `${AstroConstants.rashisTelugu[moon.rashiIndex]} (${formatDms(moon.degreesInRashi)})`, false, true, true)}
+            {renderDataRow(L('జన్మ నక్షత్రం (Nakshatra):', 'Birth Nakshatra:'), `${nakName} (${nakPada}${t('chartResult.padaSuffix')})`, false, false, true)}
+            {renderDataRow(L('సూర్య రాశి (Sun Sign):', 'Sun Sign:'), `${AstroConstants.rashisTelugu[sun.rashiIndex]} (${formatDms(sun.degreesInRashi)})`, true, true)}
           </View>
         )}
       </View>
 
       {/* ── 2. పంచాంగ వివరాలు (Panchanga Vivaralu) ── */}
       <View style={[styles.accordionCard, { borderColor: headerBorder, backgroundColor: cardBg }]}>
-        {renderAccordionHeader('పంచాంగ వివరాలు', 'panchanga')}
+        {renderAccordionHeader(L('పంచాంగ వివరాలు', 'Panchanga Details'), 'panchanga')}
         {openSections.panchanga && (
           <View style={styles.accordionBody}>
-            {renderDataRow('తిథి (Tithi):', `${pakshaName}${tithiName}`, false, false, true)}
-            {renderDataRow('వారం (Weekday):', `${varaName} (అధిపతి: ${varaLord})`, false, true)}
-            {renderDataRow('నక్షత్రం (Nakshatra):', `${nakName} (${nakPada}వ పాదం - అధిపతి: ${nakLord})`, false, false, true)}
-            {renderDataRow('నిత్య యోగం (Yoga):', yogaName, false, true)}
-            {renderDataRow('కరణం (Karana):', karanaName, false, false)}
-            {renderDataRow('సూర్యోదయం (Sunrise):', formatTime(panchanga.sunrise), false, true)}
-            {renderDataRow('సూర్యాస్తమయం (Sunset):', formatTime(panchanga.sunset), false, false)}
-            {abhijitRange && abhijitRange[0] && renderDataRow('అభిజిత్ ముహూర్తం (శుభం):', `${formatTime(abhijitRange[0])} - ${formatTime(abhijitRange[1])}`, false, true, true)}
-            {brahmaRange && brahmaRange[0] && renderDataRow('బ్రహ్మ ముహూర్తం (శుభం):', `${formatTime(brahmaRange[0])} - ${formatTime(brahmaRange[1])}`, false, false)}
-            {panchanga.rahuKalam && panchanga.rahuKalam[0] && renderDataRow('రాహు కాలం (వర్జ్యం):', `${formatTime(panchanga.rahuKalam[0])} - ${formatTime(panchanga.rahuKalam[1])}`, false, true)}
-            {panchanga.yamagandam && panchanga.yamagandam[0] && renderDataRow('యమగండం (వర్జ్యం):', `${formatTime(panchanga.yamagandam[0])} - ${formatTime(panchanga.yamagandam[1])}`, false, false)}
-            {gulikaRange && gulikaRange[0] && renderDataRow('గుళిక కాలం:', `${formatTime(gulikaRange[0])} - ${formatTime(gulikaRange[1])}`, true, true)}
+            {renderDataRow(L('తిథి (Tithi):', 'Tithi:'), `${pakshaName}${tithiName}`, false, false, true)}
+            {renderDataRow(L('వారం (Weekday):', 'Weekday:'), `${varaName} (${lordLabel}: ${varaLord})`, false, true)}
+            {renderDataRow(L('నక్షత్రం (Nakshatra):', 'Nakshatra:'), `${nakName} (${nakPada}${t('chartResult.padaSuffix')} - ${lordLabel}: ${nakLord})`, false, false, true)}
+            {renderDataRow(L('నిత్య యోగం (Yoga):', 'Yoga:'), yogaName, false, true)}
+            {renderDataRow(L('కరణం (Karana):', 'Karana:'), karanaName, false, false)}
+            {renderDataRow(L('సూర్యోదయం (Sunrise):', 'Sunrise:'), formatTime(panchanga.sunrise), false, true)}
+            {renderDataRow(L('సూర్యాస్తమయం (Sunset):', 'Sunset:'), formatTime(panchanga.sunset), false, false)}
+            {abhijitRange && abhijitRange[0] && renderDataRow(L('అభిజిత్ ముహూర్తం (శుభం):', 'Abhijit Muhurtham (auspicious):'), `${formatTime(abhijitRange[0])} - ${formatTime(abhijitRange[1])}`, false, true, true)}
+            {brahmaRange && brahmaRange[0] && renderDataRow(L('బ్రహ్మ ముహూర్తం (శుభం):', 'Brahma Muhurtham (auspicious):'), `${formatTime(brahmaRange[0])} - ${formatTime(brahmaRange[1])}`, false, false)}
+            {panchanga.rahuKalam && panchanga.rahuKalam[0] && renderDataRow(L('రాహు కాలం (వర్జ్యం):', 'Rahu Kalam (avoid):'), `${formatTime(panchanga.rahuKalam[0])} - ${formatTime(panchanga.rahuKalam[1])}`, false, true)}
+            {panchanga.yamagandam && panchanga.yamagandam[0] && renderDataRow(L('యమగండం (వర్జ్యం):', 'Yamagandam (avoid):'), `${formatTime(panchanga.yamagandam[0])} - ${formatTime(panchanga.yamagandam[1])}`, false, false)}
+            {gulikaRange && gulikaRange[0] && renderDataRow(L('గుళిక కాలం:', 'Gulika Kalam:'), `${formatTime(gulikaRange[0])} - ${formatTime(gulikaRange[1])}`, true, true)}
           </View>
         )}
       </View>
 
       {/* ── 3. అవకహడ చక్రం (Avakahada Chakram) ── */}
       <View style={[styles.accordionCard, { borderColor: headerBorder, backgroundColor: cardBg }]}>
-        {renderAccordionHeader('అవకహడ చక్రం', 'avakahada')}
+        {renderAccordionHeader(L('అవకహడ చక్రం', 'Avakahada Chakra'), 'avakahada')}
         {openSections.avakahada && (
           <View style={styles.accordionBody}>
-            {renderDataRow('వర్ణము (Varna):', `${avakahada.varna} (అధిపతి: ${avakahada.varnaLord})`, false, false, true)}
-            {renderDataRow('వశ్యము (Vashya):', avakahada.vashya, false, true)}
-            {renderDataRow('యోని (Yoni):', avakahada.yoni, false, false, true)}
-            {renderDataRow('గణము (Gana):', avakahada.gana, false, true, true)}
-            {renderDataRow('నాడి (Nadi):', avakahada.nadi, false, false, true)}
-            {renderDataRow('రజ్జువు (Rajju):', avakahada.rajju, false, true)}
-            {renderDataRow('నామ అక్షరము (Nama Akshara):', avakahada.namaAkshara, false, false, true)}
-            {renderDataRow('తార (Tara):', avakahada.tara, false, true)}
-            {renderDataRow('చంద్ర రాశి:', avakahada.chandraRashi, false, false)}
-            {renderDataRow('జన్మ లగ్నము:', avakahada.janmaLagna, true, true)}
+            {renderDataRow(L('వర్ణము (Varna):', 'Varna:'), `${avakahada.varna} (${lordLabel}: ${avakahada.varnaLord})`, false, false, true)}
+            {renderDataRow(L('వశ్యము (Vashya):', 'Vashya:'), avakahada.vashya, false, true)}
+            {renderDataRow(L('యోని (Yoni):', 'Yoni:'), avakahada.yoni, false, false, true)}
+            {renderDataRow(L('గణము (Gana):', 'Gana:'), avakahada.gana, false, true, true)}
+            {renderDataRow(L('నాడి (Nadi):', 'Nadi:'), avakahada.nadi, false, false, true)}
+            {renderDataRow(L('రజ్జువు (Rajju):', 'Rajju:'), avakahada.rajju, false, true)}
+            {renderDataRow(L('నామ అక్షరము (Nama Akshara):', 'Nama Akshara:'), avakahada.namaAkshara, false, false, true)}
+            {renderDataRow(L('తార (Tara):', 'Tara:'), avakahada.tara, false, true)}
+            {renderDataRow(L('చంద్ర రాశి:', 'Moon Sign:'), avakahada.chandraRashi, false, false)}
+            {renderDataRow(L('జన్మ లగ్నము:', 'Ascendant:'), avakahada.janmaLagna, true, true)}
           </View>
         )}
       </View>
 
       {/* ── 4. ఘాత చక్రం (Ghata Chakram) ── */}
       <View style={[styles.accordionCard, { borderColor: headerBorder, backgroundColor: cardBg }]}>
-        {renderAccordionHeader('ఘాత చక్రం', 'ghata')}
+        {renderAccordionHeader(L('ఘాత చక్రం', 'Ghata Chakra'), 'ghata')}
         {openSections.ghata && (
           <View style={styles.accordionBody}>
             <View style={styles.noticeBox}>
               <Text style={styles.noticeText}>
-                గమనిక: ఈ క్రింది రాశి, తిథి, వారములు శుభకార్యములకు విడిచిపెట్టడం ప్రశస్తము.
+                {L(
+                  'గమనిక: ఈ క్రింది రాశి, తిథి, వారములు శుభకార్యములకు విడిచిపెట్టడం ప్రశస్తము.',
+                  'Note: it is best to avoid the following rashi, tithi and weekday for auspicious events.'
+                )}
               </Text>
             </View>
-            {renderDataRow('ఘాత రాశి (Ghata Rashi):', ghata.ghataRashi, false, false, true)}
-            {renderDataRow('ఘాత మాసం (Ghata Month):', ghata.ghataMasa, false, true)}
-            {renderDataRow('ఘాత తిథి (Ghata Tithi):', ghata.ghataTithi, false, false, true)}
-            {renderDataRow('ఘాత వారం (Ghata Weekday):', ghata.ghataVara, false, true, true)}
-            {renderDataRow('ఘాత నక్షత్రం (Ghata Nakshatra):', ghata.ghataNakshatra, false, false, true)}
-            {renderDataRow('ఘాత లగ్నం (Ghata Lagna):', ghata.ghataLagna, false, true)}
-            {renderDataRow('ఘాత ప్రహర / వేళ:', ghata.ghataPrahar, true, false)}
+            {renderDataRow(L('ఘాత రాశి (Ghata Rashi):', 'Ghata Rashi:'), ghata.ghataRashi, false, false, true)}
+            {renderDataRow(L('ఘాత మాసం (Ghata Month):', 'Ghata Month:'), ghata.ghataMasa, false, true)}
+            {renderDataRow(L('ఘాత తిథి (Ghata Tithi):', 'Ghata Tithi:'), ghata.ghataTithi, false, false, true)}
+            {renderDataRow(L('ఘాత వారం (Ghata Weekday):', 'Ghata Weekday:'), ghata.ghataVara, false, true, true)}
+            {renderDataRow(L('ఘాత నక్షత్రం (Ghata Nakshatra):', 'Ghata Nakshatra:'), ghata.ghataNakshatra, false, false, true)}
+            {renderDataRow(L('ఘాత లగ్నం (Ghata Lagna):', 'Ghata Lagna:'), ghata.ghataLagna, false, true)}
+            {renderDataRow(L('ఘాత ప్రహర / వేళ:', 'Ghata Prahar / Time:'), ghata.ghataPrahar, true, false)}
           </View>
         )}
       </View>
 
       {/* ── 5. అదృష్ట విషయాలు (Adrushta Vishayalu) ── */}
       <View style={[styles.accordionCard, { borderColor: headerBorder, backgroundColor: cardBg }]}>
-        {renderAccordionHeader('అదృష్ట విషయాలు', 'adrushta')}
+        {renderAccordionHeader(L('అదృష్ట విషయాలు', 'Lucky Factors'), 'adrushta')}
         {openSections.adrushta && (
           <View style={styles.accordionBody}>
-            {renderDataRow('రాశ్యాధిపతి (Rashi Lord):', adrushta.rashiLord, false, false, true)}
-            {renderDataRow('లగ్నాధిపతి (Lagna Lord):', adrushta.lagnaLord, false, true, true)}
-            {renderDataRow('అదృష్ట సంఖ్యలు (Lucky Numbers):', adrushta.luckyNumbers, false, false, true)}
-            {renderDataRow('అదృష్ట వారాలు (Lucky Days):', adrushta.luckyDays, false, true)}
-            {renderDataRow('అదృష్ట రంగులు (Lucky Colors):', adrushta.luckyColors, false, false)}
-            {renderDataRow('అదృష్ట రత్నం (Lucky Gemstone):', adrushta.luckyGemstone, false, true, true)}
-            {renderDataRow('అదృష్ట దిక్కు (Lucky Direction):', adrushta.luckyDirection, false, false)}
-            {renderDataRow('ఇష్ట దైవం (Ishta Devata):', adrushta.ishtaDevata, false, true, true)}
-            {renderDataRow('మిత్ర రాశులు (Friendly Rashis):', adrushta.friendlyRashis, true, false)}
+            {renderDataRow(L('రాశ్యాధిపతి (Rashi Lord):', 'Rashi Lord:'), adrushta.rashiLord, false, false, true)}
+            {renderDataRow(L('లగ్నాధిపతి (Lagna Lord):', 'Lagna Lord:'), adrushta.lagnaLord, false, true, true)}
+            {renderDataRow(L('అదృష్ట సంఖ్యలు (Lucky Numbers):', 'Lucky Numbers:'), adrushta.luckyNumbers, false, false, true)}
+            {renderDataRow(L('అదృష్ట వారాలు (Lucky Days):', 'Lucky Days:'), adrushta.luckyDays, false, true)}
+            {renderDataRow(L('అదృష్ట రంగులు (Lucky Colors):', 'Lucky Colors:'), adrushta.luckyColors, false, false)}
+            {renderDataRow(L('అదృష్ట రత్నం (Lucky Gemstone):', 'Lucky Gemstone:'), adrushta.luckyGemstone, false, true, true)}
+            {renderDataRow(L('అదృష్ట దిక్కు (Lucky Direction):', 'Lucky Direction:'), adrushta.luckyDirection, false, false)}
+            {renderDataRow(L('ఇష్ట దైవం (Ishta Devata):', 'Ishta Devata:'), adrushta.ishtaDevata, false, true, true)}
+            {renderDataRow(L('మిత్ర రాశులు (Friendly Rashis):', 'Friendly Rashis:'), adrushta.friendlyRashis, true, false)}
           </View>
         )}
       </View>

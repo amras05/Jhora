@@ -160,7 +160,7 @@ export const BirthInputScreen: React.FC<Props> = ({
     setCitySearchModal(true);
   };
 
-  const handleSubmit = () => {
+  const handleSubmit = async () => {
     const d = parseInt(day, 10);
     const m = parseInt(month, 10);
     const y = parseInt(year, 10);
@@ -228,7 +228,16 @@ export const BirthInputScreen: React.FC<Props> = ({
     };
 
     if (autoSave) {
-      SavedHoroscopeService.save(birthData);
+      // Await so the profile is stored (and gets its id) before the chart screen opens.
+      try {
+        await SavedHoroscopeService.save(birthData);
+      } catch (e: any) {
+        console.error('[BirthInput] auto-save failed:', e?.message || e);
+        Alert.alert(
+          isTe ? 'భద్రపరచడం విఫలమైంది' : 'Save failed',
+          isTe ? 'ప్రొఫైల్ భద్రపరచలేకపోయాము. జాతకం గణన కొనసాగుతుంది.' : 'Could not save the profile. The chart will still be calculated.'
+        );
+      }
     }
 
     onCalculate(birthData);

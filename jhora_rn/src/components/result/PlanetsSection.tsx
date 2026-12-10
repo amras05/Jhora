@@ -22,7 +22,6 @@ import { StyleSheet, View, Text } from 'react-native';
 import { ChartData, PanchangaData } from '../../models/astroModels';
 import { AstroConstants } from '../../constants/astroConstants';
 import { TeluguPdfReportGenerator } from '../../services/teluguPdfReportGenerator';
-import { ClassicalDetailsSection } from './ClassicalDetailsSection';
 import { useTheme } from '../../context/ThemeContext';
 import { useI18n } from '../../i18n';
 import { Card, SectionHeader, Chip } from '../ui';
@@ -182,11 +181,11 @@ export const PlanetsSection: React.FC<PlanetsSectionProps> = ({ chartData, panch
 
       <Card style={styles.tableCard}>
         <View style={[styles.tableHeaderRow, { backgroundColor: colors.primary }]}>
-          <Text style={[styles.headerText, { flex: 1 }]}>భావం</Text>
-          <Text style={[styles.headerText, { flex: 1.2 }]}>ఆరంభం</Text>
-          <Text style={[styles.headerText, { flex: 1.2 }]}>మధ్యం (స్ఫుటం)</Text>
-          <Text style={[styles.headerText, { flex: 1.2 }]}>ముగింపు</Text>
-          <Text style={[styles.headerText, { flex: 1 }]}>భావాధిపతి</Text>
+          <Text style={[styles.headerText, { flex: 1 }]}>{t('chartResult.bhavaHeaders.0')}</Text>
+          <Text style={[styles.headerText, { flex: 1.2 }]}>{t('chartResult.bhavaHeaders.1')}</Text>
+          <Text style={[styles.headerText, { flex: 1.2 }]}>{t('chartResult.bhavaHeaders.2')}</Text>
+          <Text style={[styles.headerText, { flex: 1.2 }]}>{t('chartResult.bhavaHeaders.3')}</Text>
+          <Text style={[styles.headerText, { flex: 1 }]}>{t('chartResult.bhavaHeaders.4')}</Text>
         </View>
 
         {Array.from({ length: 12 }, (_, i) => {
@@ -226,16 +225,6 @@ export const PlanetsSection: React.FC<PlanetsSectionProps> = ({ chartData, panch
           );
         })}
       </Card>
-
-      {/* 3. Birth Panchangam & Classical Details */}
-      <SectionHeader
-        title={t('chartPanchanga.sectionPanchanga')}
-        icon="📖"
-      />
-      <ClassicalDetailsSection
-        chartData={chartData}
-        panchanga={panchanga}
-      />
     </View>
   );
 };

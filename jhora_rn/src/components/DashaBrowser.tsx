@@ -136,7 +136,7 @@ export const DashaBrowser: React.FC<Props> = ({ dashas, isDark, lang }) => {
         <View style={[styles.detailsBox, { backgroundColor: isDark ? '#140B06' : '#FFFFFF', borderColor }]}>
           {hierarchy.maha && (
             <View style={[styles.detailRow, { borderBottomColor: borderColor }]}>
-              <Text style={[styles.detailKey, { color: '#B45309' }]}>మహాదశ (MD):</Text>
+              <Text style={[styles.detailKey, { color: '#B45309' }]}>{isTe ? 'మహాదశ (MD):' : 'Maha Dasha (MD):'}</Text>
               <Text style={[styles.detailVal, { color: textPrimary }]}>
                 <Text style={{ fontWeight: '800' }}>{getPlanetName(hierarchy.maha.planet)}</Text> ({formatDate(hierarchy.maha.startDate)} → {formatDate(hierarchy.maha.endDate)})
               </Text>
@@ -145,7 +145,7 @@ export const DashaBrowser: React.FC<Props> = ({ dashas, isDark, lang }) => {
 
           {hierarchy.antar && (
             <View style={[styles.detailRow, { borderBottomColor: borderColor }]}>
-              <Text style={[styles.detailKey, { color: '#C2410C' }]}>అంతర్దశ (AD):</Text>
+              <Text style={[styles.detailKey, { color: '#C2410C' }]}>{isTe ? 'అంతర్దశ (AD):' : 'Antar Dasha (AD):'}</Text>
               <Text style={[styles.detailVal, { color: textPrimary }]}>
                 <Text style={{ fontWeight: '800' }}>{getPlanetName(hierarchy.antar.planet)}</Text> ({formatDate(hierarchy.antar.startDate)} → {formatDate(hierarchy.antar.endDate)})
               </Text>
@@ -154,7 +154,7 @@ export const DashaBrowser: React.FC<Props> = ({ dashas, isDark, lang }) => {
 
           {hierarchy.pratyantar && (
             <View style={[styles.detailRow, { borderBottomColor: borderColor }]}>
-              <Text style={[styles.detailKey, { color: '#15803D' }]}>ప్రత్యంతర (PD):</Text>
+              <Text style={[styles.detailKey, { color: '#15803D' }]}>{isTe ? 'ప్రత్యంతర (PD):' : 'Pratyantar (PD):'}</Text>
               <Text style={[styles.detailVal, { color: textPrimary }]}>
                 <Text style={{ fontWeight: '800' }}>{getPlanetName(hierarchy.pratyantar.planet)}</Text> ({formatDate(hierarchy.pratyantar.startDate)} → {formatDate(hierarchy.pratyantar.endDate)})
               </Text>
@@ -163,7 +163,7 @@ export const DashaBrowser: React.FC<Props> = ({ dashas, isDark, lang }) => {
 
           {hierarchy.sookshma && (
             <View style={[styles.detailRow, { borderBottomColor: borderColor }]}>
-              <Text style={[styles.detailKey, { color: '#0369A1' }]}>సూక్ష్మ దశ (SD):</Text>
+              <Text style={[styles.detailKey, { color: '#0369A1' }]}>{isTe ? 'సూక్ష్మ దశ (SD):' : 'Sookshma Dasha (SD):'}</Text>
               <Text style={[styles.detailVal, { color: textPrimary }]}>
                 <Text style={{ fontWeight: '800' }}>{getPlanetName(hierarchy.sookshma.planet)}</Text> ({formatTime(hierarchy.sookshma.startDate)} → {formatTime(hierarchy.sookshma.endDate)})
               </Text>
@@ -172,7 +172,7 @@ export const DashaBrowser: React.FC<Props> = ({ dashas, isDark, lang }) => {
 
           {hierarchy.prana && (
             <View style={styles.detailRow}>
-              <Text style={[styles.detailKey, { color: '#BE185D', fontWeight: '800' }]}>ప్రాణ దశ (PrD):</Text>
+              <Text style={[styles.detailKey, { color: '#BE185D', fontWeight: '800' }]}>{isTe ? 'ప్రాణ దశ (PrD):' : 'Prana Dasha (PrD):'}</Text>
               <Text style={[styles.detailVal, { color: '#BE185D', fontWeight: '700' }]}>
                 <Text style={{ fontWeight: '800' }}>{getPlanetName(hierarchy.prana.planet)}</Text> ({formatTimeSec(hierarchy.prana.startDate)} → {formatTimeSec(hierarchy.prana.endDate)})
               </Text>
@@ -220,16 +220,16 @@ export const DashaBrowser: React.FC<Props> = ({ dashas, isDark, lang }) => {
                 <View style={styles.nodeMeta}>
                   <View style={styles.nodeTitleRow}>
                     <Text style={[styles.nodeTitle, { color: textPrimary }, isMActive && { color: AppColors.maroonLight, fontWeight: '800' }]}>
-                      {getPlanetName(maha.planet)} మహాదశ
+                      {getPlanetName(maha.planet)} {isTe ? 'మహాదశ' : 'Maha Dasha'}
                     </Text>
                     {isMActive && (
                       <View style={styles.activeTag}>
-                        <Text style={styles.activeTagText}>ప్రస్తుతం</Text>
+                        <Text style={styles.activeTagText}>{isTe ? 'ప్రస్తుతం' : 'Current'}</Text>
                       </View>
                     )}
                   </View>
                   <Text style={[styles.nodeDates, { color: textSecondary }]}>
-                    {formatDate(maha.startDate)} → {formatDate(maha.endDate)} ({maha.years?.toFixed(1)} సం.)
+                    {formatDate(maha.startDate)} → {formatDate(maha.endDate)} ({maha.years?.toFixed(1)} {isTe ? 'సం.' : 'yrs'})
                   </Text>
                 </View>
 
@@ -261,7 +261,7 @@ export const DashaBrowser: React.FC<Props> = ({ dashas, isDark, lang }) => {
                           <View style={{ flex: 1 }}>
                             <View style={styles.nodeTitleRow}>
                               <Text style={[styles.subNodeTitle, { color: textPrimary }, isAActive && { color: '#C2410C', fontWeight: '800' }]}>
-                                {getPlanetName(antar.planet)} అంతర
+                                {getPlanetName(antar.planet)} {isTe ? 'అంతర' : 'Antar'}
                               </Text>
                               {isAActive && <View style={[styles.activeTag, { backgroundColor: '#EA580C' }]}><Text style={styles.activeTagText}>AD</Text></View>}
                             </View>
@@ -297,7 +297,7 @@ export const DashaBrowser: React.FC<Props> = ({ dashas, isDark, lang }) => {
                                     <View style={{ flex: 1 }}>
                                       <View style={styles.nodeTitleRow}>
                                         <Text style={[styles.pratNodeTitle, { color: textPrimary }, isPActive && { color: '#15803D', fontWeight: '800' }]}>
-                                          {getPlanetName(prat.planet)} ప్రత్యంతర
+                                          {getPlanetName(prat.planet)} {isTe ? 'ప్రత్యంతర' : 'Pratyantar'}
                                         </Text>
                                         {isPActive && <View style={[styles.activeTag, { backgroundColor: '#10B981' }]}><Text style={styles.activeTagText}>PD</Text></View>}
                                       </View>
@@ -333,7 +333,7 @@ export const DashaBrowser: React.FC<Props> = ({ dashas, isDark, lang }) => {
                                               <View style={{ flex: 1 }}>
                                                 <View style={styles.nodeTitleRow}>
                                                   <Text style={[styles.sookNodeTitle, { color: textPrimary }, isSActive && { color: '#0369A1', fontWeight: '800' }]}>
-                                                    {getPlanetName(sook.planet)} సూక్ష్మ
+                                                    {getPlanetName(sook.planet)} {isTe ? 'సూక్ష్మ' : 'Sookshma'}
                                                   </Text>
                                                   {isSActive && <View style={[styles.activeTag, { backgroundColor: '#0284C7' }]}><Text style={styles.activeTagText}>SD</Text></View>}
                                                 </View>
@@ -363,7 +363,7 @@ export const DashaBrowser: React.FC<Props> = ({ dashas, isDark, lang }) => {
                                                       <View style={{ flex: 1 }}>
                                                         <View style={styles.nodeTitleRow}>
                                                           <Text style={[styles.pranaTitle, { color: isPrActive ? '#BE185D' : textPrimary }, isPrActive && { fontWeight: '800' }]}>
-                                                            {getPlanetName(prana.planet)} ప్రాణ దశ
+                                                            {getPlanetName(prana.planet)} {isTe ? 'ప్రాణ దశ' : 'Prana Dasha'}
                                                           </Text>
                                                           {isPrActive && (
                                                             <View style={[styles.activeTag, { backgroundColor: '#BE185D' }]}>
@@ -372,7 +372,7 @@ export const DashaBrowser: React.FC<Props> = ({ dashas, isDark, lang }) => {
                                                           )}
                                                         </View>
                                                         <Text style={[styles.pranaDates, { color: isPrActive ? '#BE185D' : textSecondary }]}>
-                                                          {formatTimeSec(prana.startDate)} నుండి {formatTimeSec(prana.endDate)}
+                                                          {formatTimeSec(prana.startDate)} {isTe ? 'నుండి' : '→'} {formatTimeSec(prana.endDate)}
                                                         </Text>
                                                       </View>
                                                     </View>
