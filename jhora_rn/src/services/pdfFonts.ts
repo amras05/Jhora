@@ -31,11 +31,13 @@ export function getPdfFontCss(): string {
     "@font-face {" +
     "  font-family: 'NotoTelugu';" +
     "  font-weight: 400;" +
+    "  font-display: swap;" +
     "  src: url(data:font/ttf;base64," + NOTO_TELUGU_REGULAR_BASE64 + ") format('truetype');" +
     "}" +
     "@font-face {" +
     "  font-family: 'NotoTelugu';" +
     "  font-weight: 700;" +
+    "  font-display: swap;" +
     "  src: url(data:font/ttf;base64," + NOTO_TELUGU_BOLD_BASE64 + ") format('truetype');" +
     "}"
   );

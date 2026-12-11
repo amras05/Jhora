@@ -35,6 +35,8 @@ import { ClassicalAstrologyService } from './classicalAstrologyService';
 import { YogaService, VedicYoga } from './yogaService';
 import { TransitService, GocharAnalysis } from './transitService';
 import { getPdfFontCss } from './pdfFonts';
+import { formatLatLon } from '../hooks/usePlaceSearch';
+import { ReportContact, DEFAULT_REPORT_CONTACT } from './reportPreferencesService';
 
 export type PdfPreset = 'summary' | 'standard' | 'full';
 
@@ -60,7 +62,34 @@ export interface PdfSectionOptions {
 export interface PdfOptions {
   preset?: PdfPreset;
   sections?: PdfSectionOptions;
+  /** Astrologer contact details and where they appear. Defaults to DEFAULT_REPORT_CONTACT. */
+  contact?: ReportContact;
+  /** Remedies typed by the astrologer, printed on the Pariharalu page. */
+  pariharaluText?: string;
 }
+
+/**
+ * Rough share of an A4 page each section fills once sections flow into each other.
+ * Used only for the on-screen estimate; the real count is read from the finished PDF.
+ */
+const SECTION_PAGE_WEIGHTS: Record<keyof PdfSectionOptions, number> = {
+  basicAndPanchanga: 1.0,
+  classicalChakras: 0.75,
+  shodashavargaPart1: 0.5,
+  shodashavargaPart2: 0.5,
+  shodashavargaPart3: 0.5,
+  shodashavargaPart4: 0.5,
+  bhavaAndSav: 0.65,
+  shadbalaAndSpecial: 0.6,
+  yogasAndDoshas: 0.8,
+  gocharAnalysis: 0.6,
+  dashaOverview: 0.9,
+  dashaAntar40to80: 0.6,
+  pratyantarDashas: 2.1,
+  sookshmaDashas: 0.95,
+  pranaDashas: 5.3,
+  blessingPage: 0, // always starts on its own page; counted separately
+};
 
 /**
  * Professional, fully offline Telugu Vedic Astrology Report Generator
@@ -183,26 +212,23 @@ export class TeluguPdfReportGenerator {
     return base;
   }
 
+  /**
+   * Estimated page count. Sections flow into each other, so this is approximate;
+   * the exact count is taken from the generated PDF (see PdfExportService).
+   */
   static countTotalPages(options?: PdfOptions): number {
     const sec = this.resolveSectionOptions(options);
-    let total = 0;
-    if (sec.basicAndPanchanga) total += 1;
-    if (sec.classicalChakras) total += 1;
-    if (sec.shodashavargaPart1) total += 1;
-    if (sec.shodashavargaPart2) total += 1;
-    if (sec.shodashavargaPart3) total += 1;
-    if (sec.shodashavargaPart4) total += 1;
-    if (sec.bhavaAndSav) total += 1;
-    if (sec.shadbalaAndSpecial) total += 1;
-    if (sec.yogasAndDoshas) total += 1;
-    if (sec.gocharAnalysis) total += 1;
-    if (sec.dashaOverview) total += 1;
-    if (sec.dashaAntar40to80) total += 1;
-    if (sec.pratyantarDashas) total += 3;
-    if (sec.sookshmaDashas) total += 2;
-    if (sec.pranaDashas) total += 10;
-    if (sec.blessingPage) total += 1;
+    let flowing = 0;
+    for (const key of Object.keys(SECTION_PAGE_WEIGHTS) as Array<keyof PdfSectionOptions>) {
+      if (sec[key]) flowing += SECTION_PAGE_WEIGHTS[key];
+    }
+    const total = Math.ceil(flowing) + (sec.blessingPage ? 1 : 0);
     return Math.max(1, total);
+  }
+
+  /** Quotes text for use in a CSS `content:` value. */
+  static cssString(str: string): string {
+    return `"${String(str).replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/[\r\n]+/g, ' ')}"`;
   }
 
   static generateHtml(
@@ -223,11 +249,16 @@ export class TeluguPdfReportGenerator {
     const yogasList = params.yogas || YogaService.detectYogas(chartData);
     const gocharData = params.gochar || TransitService.calculateGochar(chartData, new Date(), ashtakavarga);
     const sec = this.resolveSectionOptions(options);
-    const totalReportPages = this.countTotalPages(options);
-    let currentPageNo = 1;
 
-    const makeFooter = (pNum: number) =>
-      `  <div class="footer-note"><span>${this.appTitle} • ${this.astrologerTitleAndMobile}</span><span>పుట ${pNum} / ${totalReportPages}</span></div>`;
+    // Contact card settings (editable on the PDF screen, stored on the phone).
+    const contact: ReportContact = { ...DEFAULT_REPORT_CONTACT, ...(options?.contact || {}) };
+    const officeName = contact.officeName.trim() || this.appTitle;
+    const titleAndName = [contact.title.trim(), contact.name.trim()].filter(Boolean).join('-');
+    const titleNamePhone = [titleAndName, contact.phone.trim()].filter(Boolean).join('-');
+    const showContactInFooter = contact.placement === 'both' || contact.placement === 'footer';
+    const showContactCard = contact.placement === 'both' || contact.placement === 'lastPage';
+    const headerPill = contact.placement === 'none' ? titleAndName : titleNamePhone;
+    const footerLeft = showContactInFooter && titleNamePhone ? `${officeName} • ${titleNamePhone}` : officeName;
 
     const birth = chartData.birthData;
     const birthDateTime = this.toDate(birth.dateTime);
@@ -252,12 +283,24 @@ export class TeluguPdfReportGenerator {
     out.push('<style>');
     // Embedded 100% offline fonts (zero network call, airplane mode friendly)
     out.push(getPdfFontCss());
-    out.push('  @page { size: 210mm 297mm; margin: 0; }');
+    // Pages flow naturally: Chromium's print engine splits sections and tables across
+    // pages (repeating table headers), so there are no clipped tables or half-empty pages.
+    // The running header, footer and page numbers are CSS page-margin boxes.
+    out.push('  @page {');
+    out.push('    size: 210mm 297mm;');
+    out.push('    margin: 13mm 9mm 13mm 9mm;');
+    out.push(`    @top-left { content: ${this.cssString(`|| ${this.blessingHeader} || • ${officeName}`)}; font-family: "NotoTelugu", "Noto Sans Telugu", sans-serif; font-size: 7.5pt; font-weight: 700; color: #6b1111; vertical-align: bottom; padding-bottom: 1.5mm; }`);
+    out.push(`    @top-right { content: ${this.cssString(birth.name || '')}; font-family: "NotoTelugu", "Noto Sans Telugu", sans-serif; font-size: 7.5pt; font-weight: 700; color: #6b1111; vertical-align: bottom; padding-bottom: 1.5mm; }`);
+    out.push(`    @bottom-left { content: ${this.cssString(footerLeft)}; font-family: "NotoTelugu", "Noto Sans Telugu", sans-serif; font-size: 7.2pt; color: #78350f; vertical-align: top; padding-top: 1.5mm; }`);
+    out.push('    @bottom-right { content: "పుట " counter(page) " / " counter(pages); font-family: "NotoTelugu", "Noto Sans Telugu", sans-serif; font-size: 7.2pt; color: #78350f; vertical-align: top; padding-top: 1.5mm; }');
+    out.push('  }');
+    out.push('  @page :first { @top-left { content: none; } @top-right { content: none; } }');
     out.push('  * { box-sizing: border-box; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }');
-    out.push('  html, body { width: 210mm; height: 297mm; margin: 0; padding: 0; background: #ffffff; font-family: "NotoTelugu", "Noto Sans Telugu", "Gautami", serif, sans-serif; color: #2b1d0c; font-size: 8.5pt; line-height: 1.35; }');
-    out.push('  .page-card { width: 210mm; height: 297mm; max-height: 297mm; min-height: 297mm; box-sizing: border-box; padding: 6mm 8mm 6mm 8mm; margin: 0 !important; background: #ffffff; border: 1.5px solid #d4af37; page-break-after: always !important; break-after: page !important; page-break-inside: avoid !important; break-inside: avoid !important; overflow: hidden !important; display: flex; flex-direction: column; justify-content: space-between; }');
-    out.push('  .page-card:last-child, .page-card:last-of-type { page-break-after: avoid !important; break-after: avoid !important; }');
-    out.push('  .page-content { flex: 1; overflow: hidden; display: flex; flex-direction: column; }');
+    out.push('  html, body { margin: 0; padding: 0; background: #ffffff; font-family: "NotoTelugu", "Noto Sans Telugu", "Gautami", serif, sans-serif; color: #2b1d0c; font-size: 8.5pt; line-height: 1.35; }');
+    // Fixed elements repeat on every printed page: this draws the gold page border.
+    out.push('  .page-frame { position: fixed; top: -4mm; bottom: -4mm; left: -4mm; right: -4mm; border: 1.5px solid #d4af37; pointer-events: none; }');
+    out.push('  .report-section { break-inside: auto; }');
+    out.push('  .group-banner { display: flex; justify-content: center; border-bottom: 1.2px solid #d4af37; background: #fffbf0; padding: 3px 6px; margin: 8px 0 4px 0; font-size: 8.5pt; font-weight: 700; color: #6b1111; break-after: avoid; page-break-after: avoid; }');
     out.push('  .main-header { text-align: center; border: 1.5px solid #8b2500; outline: 1px solid #d4af37; outline-offset: -3px; background: radial-gradient(circle at 50% 20%, #ffffff 0%, #fffcf2 45%, #faedd7 100%); padding: 8px 12px 6px 12px; border-radius: 6px; margin-bottom: 8px; box-shadow: 0 2px 8px rgba(107, 17, 17, 0.06); }');
     out.push('  .top-blessing-row { display: flex; justify-content: center; align-items: center; gap: 8px; margin-bottom: 2px; }');
     out.push('  .top-blessing { font-size: 11.5pt; font-weight: 800; color: #8b2500; margin: 0; letter-spacing: 0.5px; }');
@@ -289,23 +332,24 @@ export class TeluguPdfReportGenerator {
     out.push('  .si-planets { font-size: 7.2pt; font-weight: 700; color: #1e293b; margin-top: 1px; line-height: 1.2; text-align: center; }');
     out.push('  .lagna-badge { color: #b91c1c; font-weight: 800; }');
     out.push('  .highlight-card { background: #fffbf0; border: 1.2px solid #d4af37; border-radius: 4px; padding: 5px 8px; margin: 4px 0; }');
-    out.push('  .footer-note { flex-shrink: 0 !important; margin-top: auto !important; display: flex !important; justify-content: space-between !important; align-items: center !important; font-size: 7.5pt !important; color: #78350f !important; border-top: 1px solid #d4af37 !important; padding-top: 3px !important; min-height: 16px !important; }');
-    out.push('  @media print {');
-    out.push('    @page { size: 210mm 297mm; margin: 0; }');
-    out.push('    html, body { width: 210mm !important; height: 297mm !important; margin: 0 !important; padding: 0 !important; background: #ffffff !important; }');
-    out.push('    .no-print { display: none !important; }');
-    out.push('    .page-card { width: 210mm !important; height: 297mm !important; max-height: 297mm !important; min-height: 297mm !important; margin: 0 !important; padding: 6mm 8mm 6mm 8mm !important; page-break-after: always !important; break-after: page !important; page-break-inside: avoid !important; break-inside: avoid !important; overflow: hidden !important; border: 1.5px solid #d4af37 !important; box-shadow: none !important; display: flex !important; flex-direction: column !important; justify-content: space-between !important; }');
-    out.push('    .page-card:last-child, .page-card:last-of-type { page-break-after: avoid !important; break-after: avoid !important; }');
-    out.push('    .footer-note { flex-shrink: 0 !important; margin-top: auto !important; display: flex !important; justify-content: space-between !important; align-items: center !important; min-height: 18px !important; }');
-    out.push('  }');
+    out.push('  .section-title, .sub-block-title { break-after: avoid; page-break-after: avoid; break-inside: avoid; }');
+    out.push('  table.data-table thead { display: table-header-group; }');
+    out.push('  table.data-table tr, .keep-together, .highlight-card { break-inside: avoid; page-break-inside: avoid; }');
+    out.push('  .parihara-page { break-before: page; page-break-before: always; }');
+    out.push('  .parihara-title { text-align: center; border-bottom: 2px solid #8b2500; padding-bottom: 5px; margin: 2mm 0 4mm 0; font-size: 16pt; font-weight: 800; color: #8b2500; letter-spacing: 0.5px; }');
+    out.push('  .parihara-box { border: 1.5px dashed #d4af37; border-radius: 8px; background: #fffdf8; padding: 4mm 5mm; margin-bottom: 4mm; }');
+    out.push('  .parihara-head { font-size: 9.5pt; font-weight: 700; color: #8b2500; border-bottom: 1px dashed #d4af37; padding-bottom: 2mm; margin-bottom: 1mm; }');
+    // Ruled lines: one line every 8mm, matching the text line height so typed text sits on them.
+    out.push('  .parihara-text { font-size: 11pt; line-height: 8mm; white-space: pre-wrap; word-wrap: break-word; color: #2b1d0c; background-image: repeating-linear-gradient(to bottom, transparent 0, transparent 7.7mm, #e8d6a4 7.7mm, #e8d6a4 8mm); }');
+    out.push('  .contact-card { break-inside: avoid; page-break-inside: avoid; border: 2px solid #8b2500; outline: 1px solid #d4af37; outline-offset: -3px; background: radial-gradient(circle at 50% 20%, #ffffff 0%, #fffcf2 45%, #faedd7 100%); padding: 12px 18px; border-radius: 8px; text-align: center; margin-top: 2mm; }');
     out.push('</style>');
     out.push('</head>');
     out.push('<body>');
+    out.push('<div class="page-frame"></div>');
 
     // ── PAGE 1: ప్రాథమిక వివరాలు, పంచాంగం & నిరాయణ గ్రహ స్థానాలు ──
     if (sec.basicAndPanchanga) {
-      out.push('<div class="page-card">');
-      out.push('  <div class="page-content">');
+      out.push('<section class="report-section">');
       out.push('    <div class="main-header">');
       out.push('      <div class="top-blessing-row">');
       out.push('        <span class="title-ornament">卐</span>');
@@ -318,9 +362,9 @@ export class TeluguPdfReportGenerator {
       out.push('        <span class="title-ornament">❖</span>');
       out.push('        <div class="title-divider-line"></div>');
       out.push('      </div>');
-      out.push(`      <h1 class="app-title">${this.appTitle}</h1>`);
+      out.push(`      <h1 class="app-title">${this.esc(officeName)}</h1>`);
       out.push(`      <div class="expertise-bar">${this.expertiseLine}</div>`);
-      out.push(`      <div class="scholar-pill">${this.astrologerTitleAndMobile}</div>`);
+      if (headerPill) out.push(`      <div class="scholar-pill">${this.esc(headerPill)}</div>`);
       out.push(`      <div class="sloka-box">${this.invocationShloka.replace(/\n/g, '<br>')}</div>`);
       out.push('    </div>');
 
@@ -332,7 +376,7 @@ export class TeluguPdfReportGenerator {
       out.push(`          <tr><td class="bold">తేదీ / వారం:</td><td>${this.formatDate(birth.dateTime)}, ${weekdayTel}</td></tr>`);
       out.push(`          <tr><td class="bold">సమయము:</td><td>${this.formatTime(birth.dateTime)}</td></tr>`);
       out.push(`          <tr><td class="bold">జన్మ స్థలము:</td><td>${this.esc(birth.placeName)}</td></tr>`);
-      out.push(`          <tr><td class="bold">అక్షాంశ/రేఖాంశం:</td><td>${birth.latitude.toFixed(2)}° N, ${birth.longitude.toFixed(2)}° E</td></tr>`);
+      out.push(`          <tr><td class="bold">అక్షాంశ/రేఖాంశం:</td><td>${formatLatLon(birth.latitude, birth.longitude)}</td></tr>`);
       out.push(`          <tr><td class="bold">ఆయనాంశము:</td><td>లాహిరి (${this.formatDms(chartData.ayanamsa)})</td></tr>`);
       out.push('        </table>');
       out.push('      </div>');
@@ -367,9 +411,7 @@ export class TeluguPdfReportGenerator {
       }
       out.push('      </tbody></table>');
       out.push('    <div style="font-size:8pt; color:#6b1111; margin-top:4px;">సూచన: <span style="color:#c2410c; font-weight:700;">(వ)</span> = వక్ర గ్రహము (Retrograde) • <span style="color:#ea580c; font-weight:700;">(మౌ)</span> = మౌఢ్య / అస్తంగత గ్రహము (Combust by Sun).</div>');
-      out.push('  </div>');
-      out.push(makeFooter(currentPageNo++));
-      out.push('</div>');
+      out.push('</section>');
     }
 
     // ── PAGE 2: అవకహడ చక్రం, ఘాత చక్రం & అదృష్ట విషయములు ──
@@ -383,9 +425,8 @@ export class TeluguPdfReportGenerator {
       const brahmaRange = panchanga.brahmaMuhurtham;
       const gulikaRange = panchanga.gulikaKalam || panchanga.gulika;
 
-      out.push('<div class="page-card">');
-      out.push('  <div class="page-content">');
-      out.push(`    <div class="sub-header"><span>${this.appTitle}</span><span>అవకహడ, ఘాత చక్రములు & అదృష్ట విషయ దర్శిని</span></div>`);
+      out.push('<section class="report-section">');
+      out.push(`    <div class="group-banner">అవకహడ, ఘాత చక్రములు & అదృష్ట విషయ దర్శిని</div>`);
 
       // 1. Avakahada Chakra
       out.push('    <div class="section-title">1. అవకహడ చక్రం (Avakahada Chakra)</div>');
@@ -430,9 +471,7 @@ export class TeluguPdfReportGenerator {
       }
       out.push('    </table>');
 
-      out.push('  </div>');
-      out.push(makeFooter(currentPageNo++));
-      out.push('</div>');
+      out.push('</section>');
     }
 
     // ── PAGES 3 to 6: సమగ్ర షోడశవర్గ చక్రములు (16 Shodashavarga Charts) ──
@@ -461,12 +500,10 @@ export class TeluguPdfReportGenerator {
 
     for (const vp of vargaConfigs) {
       if (!vp.enabled) continue;
-      out.push('<div class="page-card">');
-      out.push('  <div class="page-content">');
-      out.push(`    <div class="sub-header"><span>${this.blessingHeader} • ${this.appTitle}</span><span>${this.astrologerTitleAndMobile}</span></div>`);
+      out.push('<section class="report-section">');
       out.push(`    <div class="section-title">${vp.title}</div>`);
 
-      out.push('    <div class="grid-2" style="margin-bottom: 8px;">');
+      out.push('    <div class="grid-2 keep-together" style="margin-bottom: 8px;">');
       out.push('      <div>');
       out.push(`        <div class="chart-header-title">${DivisionalChartService.getDivisionalTitle(vp.charts[0])}</div>`);
       out.push(this.buildDivisionalChartHtml(chartData, vp.charts[0]));
@@ -477,7 +514,7 @@ export class TeluguPdfReportGenerator {
       out.push('      </div>');
       out.push('    </div>');
 
-      out.push('    <div class="grid-2">');
+      out.push('    <div class="grid-2 keep-together">');
       out.push('      <div>');
       out.push(`        <div class="chart-header-title">${DivisionalChartService.getDivisionalTitle(vp.charts[2])}</div>`);
       out.push(this.buildDivisionalChartHtml(chartData, vp.charts[2]));
@@ -488,16 +525,12 @@ export class TeluguPdfReportGenerator {
       out.push('      </div>');
       out.push('    </div>');
 
-      out.push('  </div>');
-      out.push(makeFooter(currentPageNo++));
-      out.push('</div>');
+      out.push('</section>');
     }
 
     // ── PAGE 6: ద్వాదశ భావ స్ఫుట పట్టిక & సర్వాష్టకవర్గము ──
     if (sec.bhavaAndSav) {
-      out.push('<div class="page-card">');
-      out.push('  <div class="page-content">');
-      out.push(`    <div class="sub-header"><span>${this.blessingHeader} • ${this.appTitle}</span><span>${this.astrologerTitleAndMobile}</span></div>`);
+      out.push('<section class="report-section">');
       out.push('    <div class="section-title">4. ద్వాదశ భావ స్ఫుట పట్టిక (12 Houses Bhava Sputa Patika & Lords)</div>');
       out.push('    <table class="data-table">');
       out.push('      <thead><tr><th>భావము</th><th>భావ ఆరంభము</th><th>భావ మధ్యము (స్ఫుటం)</th><th>భావ అంత్యము</th><th>భావాధిపతి</th></tr></thead><tbody>');
@@ -514,7 +547,7 @@ export class TeluguPdfReportGenerator {
       out.push('      </tbody></table>');
 
       out.push('    <div class="section-title">5. సర్వాష్టకవర్గ చక్రము & 337 బిందువుల సమగ్ర పట్టిక (SAV 337)</div>');
-      out.push('    <div class="grid-2" style="align-items:center;">');
+      out.push('    <div class="grid-2 keep-together" style="align-items:center;">');
       out.push('      <div>');
       out.push(this.buildSavChartHtml(ashtakavarga));
       out.push('      </div>');
@@ -536,16 +569,12 @@ export class TeluguPdfReportGenerator {
       out.push('        </tbody></table>');
       out.push('      </div>');
       out.push('    </div>');
-      out.push('  </div>');
-      out.push(makeFooter(currentPageNo++));
-      out.push('</div>');
+      out.push('</section>');
     }
 
     // ── PAGE 7: షడ్బల బలాబలాలు, భృగు బిందువు, యోగీ-అవయోగీ & చరకారకములు ──
     if (sec.shadbalaAndSpecial) {
-      out.push('<div class="page-card">');
-      out.push('  <div class="page-content">');
-      out.push(`    <div class="sub-header"><span>${this.blessingHeader} • ${this.appTitle}</span><span>${this.astrologerTitleAndMobile}</span></div>`);
+      out.push('<section class="report-section">');
       out.push('    <div class="section-title">6. షడ్బల బలాబలాల సమగ్ర పట్టిక (Shadbala Strength Analysis)</div>');
       out.push('    <table class="data-table" style="font-size:8pt;">');
       out.push('      <thead><tr><th>గ్రహము</th><th>స్థాన</th><th>దిగ్</th><th>కాల</th><th>చేష్ట</th><th>నైసర్గిక</th><th>దృగ్</th><th>మొత్తం రూపాలు</th><th>ర్యాంకు</th></tr></thead><tbody>');
@@ -579,16 +608,13 @@ export class TeluguPdfReportGenerator {
       out.push('      <div style="font-weight:700; color:#6b1111; font-size:9pt; margin-bottom:2px;">✦ భృగు బిందువు విశేష ఫలితము:</div>');
       out.push('      <div style="font-size:8pt; color:#3e1b00; line-height:1.35;">రాహువు నుండి చంద్రుని వరకు గల దూరపు ఖచ్చితమైన మధ్య బిందువునే "భృగు బిందువు" (Destiny Point) అంటారు. గోచార గురుడు లేదా శుభ గ్రహములు ఈ బిందువును సంధించిన కాలంలో భాగ్యోదయము, వివాహము, ఉద్యోగ ప్రాప్తి మరియు విశేష ధనలాభములు సిద్ధించును.</div>');
       out.push('    </div>');
-      out.push('  </div>');
-      out.push(makeFooter(currentPageNo++));
-      out.push('</div>');
+      out.push('</section>');
     }
 
     // ── PAGE: విశేష యోగములు & సమగ్ర దోష విశ్లేషణ ──
     if (sec.yogasAndDoshas) {
-      out.push('<div class="page-card">');
-      out.push('  <div class="page-content">');
-      out.push(`    <div class="sub-header"><span>${this.appTitle}</span><span>విశేష యోగములు & సమగ్ర దోష విశ్లేషణ</span></div>`);
+      out.push('<section class="report-section">');
+      out.push(`    <div class="group-banner">విశేష యోగములు & సమగ్ర దోష విశ్లేషణ</div>`);
 
       // 1. Vedic Yogas
       out.push('    <div class="section-title">1. జాతకంలో గల విశేష యోగములు (Major Vedic Yogas)</div>');
@@ -629,16 +655,13 @@ export class TeluguPdfReportGenerator {
       out.push('      <div style="font-size:7.5pt; color:#3e1b00; line-height:1.35;">"సర్వేషాం చైవ దోషాణాం గురుదృష్ట్యా వినశ్యతి" — గురు దృష్టి లేదా లగ్నాధిపతి బలము వలన ఎటువంటి జాతక దోషములైనా శమించి శుభ ఫలితములను ఇచ్చును. నిత్య ఇష్టదైవ ప్రార్థన, సదాచారము సర్వదా రక్షించును.</div>');
       out.push('    </div>');
 
-      out.push('  </div>');
-      out.push(makeFooter(currentPageNo++));
-      out.push('</div>');
+      out.push('</section>');
     }
 
     // ── PAGE: ప్రస్తుత గోచార గ్రహ సంచారము & ఏలినాటి శని దర్శిని ──
     if (sec.gocharAnalysis) {
-      out.push('<div class="page-card">');
-      out.push('  <div class="page-content">');
-      out.push(`    <div class="sub-header"><span>${this.appTitle}</span><span>ప్రస్తుత గోచార గ్రహ సంచారము & ఏలినాటి శని</span></div>`);
+      out.push('<section class="report-section">');
+      out.push(`    <div class="group-banner">ప్రస్తుత గోచార గ్రహ సంచారము & ఏలినాటి శని</div>`);
 
       // 1. Current Transits Table
       out.push('    <div class="section-title">1. ప్రస్తుత గోచార గ్రహ సంచారము (Janma Rashi Transit Positions)</div>');
@@ -664,9 +687,7 @@ export class TeluguPdfReportGenerator {
       out.push(`      <div style="font-size:8pt; line-height:1.4;">${this.esc(gocharData.guruBalaStatus)}</div>`);
       out.push('    </div>');
 
-      out.push('  </div>');
-      out.push(makeFooter(currentPageNo++));
-      out.push('</div>');
+      out.push('</section>');
     }
 
     // ── DASHAS DATA PREPARATION (Level 2 to 5) ──
@@ -691,9 +712,7 @@ export class TeluguPdfReportGenerator {
     // ── PAGE 8: మహాదశల సమగ్ర పట్టిక & అంతర్దశలు (0 - 40 సంవత్సరాలు) ──
     const antars0to40 = allAntars80.filter(x => x.startAge < 40.0);
     if (sec.dashaOverview) {
-      out.push('<div class="page-card">');
-      out.push('  <div class="page-content">');
-      out.push(`    <div class="sub-header"><span>${this.blessingHeader} • ${this.appTitle}</span><span>${this.astrologerTitleAndMobile}</span></div>`);
+      out.push('<section class="report-section">');
       out.push('    <div class="section-title">8. వింశోత్తరి మహాదశల సమగ్ర కాలపరిమితి పట్టిక (120-Year Mahadasha Overview)</div>');
       out.push('    <table class="data-table">');
       out.push('      <thead><tr><th>మహాదశ</th><th>ప్రారంభ తేదీ</th><th>ముగింపు తేదీ</th><th>వ్యవధి</th><th>వయస్సు కాలపరిమితి</th><th>స్థితి</th></tr></thead><tbody>');
@@ -720,17 +739,13 @@ export class TeluguPdfReportGenerator {
         out.push(`      <tr style="${isActive ? 'background:#fef3c7; font-weight:700;' : (isPast ? 'color:#6b7280;' : '')}"><td class="center">${i + 1}</td><td class="bold">${mTel} / ${aTel}</td><td class="center">${this.formatDate(item.antar.startDate)}</td><td class="center">${this.formatDate(item.antar.endDate)}</td><td class="center">${DashaService.formatDuration(item.antar.startDate, item.antar.endDate)}</td><td class="center">${item.startAge.toFixed(1)} - ${item.endAge.toFixed(1)} సం.</td><td class="center ${isActive ? 'gold-text' : ''}">${status}</td></tr>`);
       }
       out.push('    </tbody></table>');
-      out.push('  </div>');
-      out.push(makeFooter(currentPageNo++));
-      out.push('</div>');
+      out.push('</section>');
     }
 
     // ── PAGE 9: అంతర్దశల సమగ్ర పట్టిక (40 నుండి 80+ సంవత్సరాలు) ──
     const antars40to80 = allAntars80.filter(x => x.startAge >= 40.0);
     if (sec.dashaAntar40to80) {
-      out.push('<div class="page-card">');
-      out.push('  <div class="page-content">');
-      out.push(`    <div class="sub-header"><span>${this.blessingHeader} • ${this.appTitle}</span><span>${this.astrologerTitleAndMobile}</span></div>`);
+      out.push('<section class="report-section">');
       out.push('    <div class="section-title">10. అంతర్దశల సమగ్ర కాలచక్రం (40 నుండి 80+ సంవత్సరాల వయస్సు వరకు)</div>');
       out.push('    <table class="data-table" style="font-size:7.5pt;">');
       out.push('      <thead><tr><th>క్రమ</th><th>మహా / అంతర దశ</th><th>ప్రారంభ తేదీ</th><th>ముగింపు తేదీ</th><th>వ్యవధి</th><th>వయస్సు</th><th>స్థితి</th></tr></thead><tbody>');
@@ -744,9 +759,7 @@ export class TeluguPdfReportGenerator {
         out.push(`      <tr style="${isActive ? 'background:#fef3c7; font-weight:700;' : (isPast ? 'color:#6b7280;' : '')}"><td class="center">${antars0to40.length + i + 1}</td><td class="bold">${mTel} / ${aTel}</td><td class="center">${this.formatDate(item.antar.startDate)}</td><td class="center">${this.formatDate(item.antar.endDate)}</td><td class="center">${DashaService.formatDuration(item.antar.startDate, item.antar.endDate)}</td><td class="center">${item.startAge.toFixed(1)} - ${item.endAge.toFixed(1)} సం.</td><td class="center ${isActive ? 'gold-text' : ''}">${status}</td></tr>`);
       }
       out.push('    </tbody></table>');
-      out.push('  </div>');
-      out.push(makeFooter(currentPageNo++));
-      out.push('</div>');
+      out.push('</section>');
     }
 
     // ── PAGES 10 to 12: ప్రత్యంతర దశల సమగ్ర కాలచక్రం (Level 3: Pratyantar Dashas up to 80 Years) ──
@@ -755,9 +768,7 @@ export class TeluguPdfReportGenerator {
         const pStart = pIdx * 3;
         const pageAntars = allAntars80.slice(pStart, pStart + 3);
 
-        out.push('<div class="page-card">');
-        out.push('  <div class="page-content">');
-        out.push(`    <div class="sub-header"><span>${this.blessingHeader} • ${this.appTitle}</span><span>${this.astrologerTitleAndMobile}</span></div>`);
+        out.push('<section class="report-section">');
         out.push(`    <div class="section-title">11.${pIdx + 1} ప్రత్యంతర దశల సమగ్ర పట్టిక (Level 3: Pratyantar Dashas - భాగము ${pIdx + 1})</div>`);
 
         for (const aItem of pageAntars) {
@@ -766,7 +777,7 @@ export class TeluguPdfReportGenerator {
           const aTel = AstroConstants.planetNamesTelugu[a.planet] || a.planet;
           const pdList = DashaService.getSubPeriods(a);
 
-          out.push(`    <div style="font-size:7.5pt; font-weight:700; color:#6b1111; margin-top:3px; background:#fff7ed; padding:2px 6px; border-left:3px solid #8b2500;">✦ ${mTel} మహాదశ / ${aTel} అంతర (${this.formatDate(a.startDate)} నుండి ${this.formatDate(a.endDate)}):</div>`);
+          out.push(`    <div class="sub-block-title" style="font-size:7.5pt; font-weight:700; color:#6b1111; margin-top:3px; background:#fff7ed; padding:2px 6px; border-left:3px solid #8b2500;">✦ ${mTel} మహాదశ / ${aTel} అంతర (${this.formatDate(a.startDate)} నుండి ${this.formatDate(a.endDate)}):</div>`);
           out.push('    <table class="data-table" style="font-size:6.8pt; margin-bottom:3px;">');
           out.push('      <thead><tr><th>ప్రత్యంతర నాథుడు</th><th>ప్రారంభ తేదీ</th><th>ముగింపు తేదీ</th><th>వ్యవధి</th><th>స్థితి</th></tr></thead><tbody>');
           for (const pd of pdList) {
@@ -777,9 +788,7 @@ export class TeluguPdfReportGenerator {
           out.push('      </tbody></table>');
         }
 
-        out.push('  </div>');
-        out.push(makeFooter(currentPageNo++));
-        out.push('</div>');
+        out.push('</section>');
       }
     }
 
@@ -804,14 +813,12 @@ export class TeluguPdfReportGenerator {
         const sStart = sPage * 2;
         const currentBatch = focalPds.slice(sStart, sStart + 2);
 
-        out.push('<div class="page-card">');
-        out.push('  <div class="page-content">');
-        out.push(`    <div class="sub-header"><span>${this.blessingHeader} • ${this.appTitle}</span><span>${this.astrologerTitleAndMobile}</span></div>`);
+        out.push('<section class="report-section">');
         out.push(`    <div class="section-title">12.${sPage + 1} సూక్ష్మ దశల సమగ్ర పట్టిక (Level 4: Sookshma Dashas - భాగము ${sPage + 1})</div>`);
 
         for (const fItem of currentBatch) {
           const sdList = DashaService.getSubPeriods(fItem.pd);
-          out.push(`    <div style="font-size:7.5pt; font-weight:700; color:#6b1111; margin-top:3px; background:#eff6ff; padding:2px 6px; border-left:3px solid #1e40af;">✦ ${fItem.mTel} / ${fItem.aTel} / ${fItem.pdTel} ప్రత్యంతర (${this.formatDate(fItem.pd.startDate)} నుండి ${this.formatDate(fItem.pd.endDate)}):</div>`);
+          out.push(`    <div class="sub-block-title" style="font-size:7.5pt; font-weight:700; color:#6b1111; margin-top:3px; background:#eff6ff; padding:2px 6px; border-left:3px solid #1e40af;">✦ ${fItem.mTel} / ${fItem.aTel} / ${fItem.pdTel} ప్రత్యంతర (${this.formatDate(fItem.pd.startDate)} నుండి ${this.formatDate(fItem.pd.endDate)}):</div>`);
           out.push('    <table class="data-table" style="font-size:6.5pt; margin-bottom:3px;">');
           out.push('      <thead><tr><th>సూక్ష్మ నాథుడు</th><th>ప్రారంభ తేదీ & సమయం</th><th>ముగింపు తేదీ & సమయం</th><th>వ్యవధి</th><th>స్థితి</th></tr></thead><tbody>');
           for (const sd of sdList) {
@@ -822,9 +829,7 @@ export class TeluguPdfReportGenerator {
           out.push('      </tbody></table>');
         }
 
-        out.push('  </div>');
-        out.push(makeFooter(currentPageNo++));
-        out.push('</div>');
+        out.push('</section>');
       }
     }
 
@@ -849,16 +854,14 @@ export class TeluguPdfReportGenerator {
         const endYr = stage[1];
         const stageDesc = stage[2];
 
-        out.push('<div class="page-card">');
-        out.push('  <div class="page-content">');
-        out.push(`    <div class="sub-header"><span>${this.blessingHeader} • ${this.appTitle}</span><span>${this.astrologerTitleAndMobile}</span></div>`);
+        out.push('<section class="report-section">');
         out.push(`    <div class="section-title">13.${pIndex + 1} ప్రాణ దశల సమగ్ర కాలచక్రం: వయస్సు ${startYr} నుండి ${endYr} సం. (${stageDesc})</div>`);
 
-        out.push('    <div style="background: linear-gradient(135deg, #2b1104 0%, #4a1c06 100%); color: #fff; padding: 6px 12px; border-radius: 6px; border: 1.5px solid #d4af37; margin-bottom: 6px; font-size: 8.5pt;">');
+        out.push('    <div class="sub-block-title" style="background: linear-gradient(135deg, #2b1104 0%, #4a1c06 100%); color: #fff; padding: 6px 12px; border-radius: 6px; border: 1.5px solid #d4af37; margin-bottom: 6px; font-size: 8.5pt;">');
         out.push(`      <span style="color: #fde047; font-weight: 800;">వయస్సు దశ:</span> <b>${startYr} నుండి ${endYr} సంవత్సరములు</b> • <span style="color:#f472b6; font-weight:700;">ప్రతి సంవత్సరం సమగ్ర దశ & సూక్ష్మ/ప్రాణ క్రమము (Level 5 down to Seconds)</span>`);
         out.push('    </div>');
 
-        out.push(`    <div style="font-size:7.5pt; font-weight:700; color:#8b2500; margin: 3px 0 2px 0;">❖ వయస్సు ${startYr} నుండి ${endYr} సం. వరకు ప్రతి సంవత్సరం నడుచు సమగ్ర దశ & ప్రాణ నాథుడు:</div>`);
+        out.push(`    <div class="sub-block-title" style="font-size:7.5pt; font-weight:700; color:#8b2500; margin: 3px 0 2px 0;">❖ వయస్సు ${startYr} నుండి ${endYr} సం. వరకు ప్రతి సంవత్సరం నడుచు సమగ్ర దశ & ప్రాణ నాథుడు:</div>`);
         out.push('    <table class="data-table" style="font-size:6.8pt; margin-bottom:5px;">');
         out.push('      <thead><tr><th>వయస్సు</th><th>సంవత్సర కాలం</th><th>మహా / అంతర / ప్రత్యంతర</th><th>సూక్ష్మ దశ</th><th>ప్రాణ నాథుడు</th><th>ప్రాణ ప్రారంభ సమయం</th><th>ప్రాణ ముగింపు సమయం</th><th>స్థితి</th></tr></thead><tbody>');
 
@@ -919,7 +922,7 @@ export class TeluguPdfReportGenerator {
           const prList = DashaService.getSubPeriods(detailedSd);
           const isDetailedActive = now >= detailedSd.startDate && now < detailedSd.endDate;
 
-          out.push('    <div style="font-size:7.5pt; font-weight:700; color:#6b1111; margin-top:4px; background:#fdf2f8; padding:3px 6px; border-left:3px solid #be185d;">');
+          out.push('    <div class="sub-block-title" style="font-size:7.5pt; font-weight:700; color:#6b1111; margin-top:4px; background:#fdf2f8; padding:3px 6px; border-left:3px solid #be185d;">');
           out.push(`      ✦ సమగ్ర 9 ప్రాణ దశల పట్టిక: ${dM} (మహా) → ${dA} (అంతర) → ${dP} (ప్రత్యంతర) → ${dS} (సూక్ష్మ)<br>`);
           out.push(`      <span style="color:#78350f; font-weight:600;">కాలపరిమితి: ${this.formatDateTime(detailedSd.startDate)} నుండి ${this.formatDateTime(detailedSd.endDate)} (${DashaService.formatDuration(detailedSd.startDate, detailedSd.endDate)}) ${isDetailedActive ? '★ [ప్రస్తుతం నడుస్తున్న సూక్ష్మ దశ]' : ''}</span>`);
           out.push('    </div>');
@@ -941,37 +944,43 @@ export class TeluguPdfReportGenerator {
           out.push('      </tbody></table>');
         }
 
-        out.push('  </div>');
-        out.push(makeFooter(currentPageNo++));
-        out.push('</div>');
+        out.push('</section>');
       }
     }
 
-    // ── CLOSING PAGE: పరిహారములు (Pariharalu - Clean Reminded/Notes Page with Astrologer Contact Footer Card) ──
+    // ── CLOSING PAGE: పరిహారములు (Pariharalu) + astrologer contact card ──
+    const contactCardHtml = (): string => {
+      const lines: string[] = [];
+      lines.push('<div class="contact-card">');
+      lines.push('  <div style="font-size: 13pt; font-weight: 800; color: #8b2500; letter-spacing: 0.5px;">|| శుభం భూయాత్ • సర్వేజనాః సుఖినో భవంతు ||</div>');
+      lines.push('  <div style="margin-top: 6px; font-size: 10pt; color: #3e1b00; font-weight: 700; line-height: 1.5;">');
+      lines.push('    జాతక పరిశీలన, వివాహ పొంతనలు, వాస్తు నిర్ణయాలు & సంఖ్యాశాస్త్ర సంప్రదింపులకు:<br>');
+      if (titleNamePhone) lines.push(`    <b style="font-size: 11.5pt; color: #8b2500;">${this.esc(titleNamePhone)}</b><br>`);
+      if (contact.address.trim()) lines.push(`    కార్యాలయ చిరునామా: <b>${this.esc(contact.address.trim())}</b><br>`);
+      lines.push(`    <span style="font-size: 9pt; color: #6b1111;"><b>${this.esc(officeName)}</b> — సంపూర్ణ వేద జ్యోతిష సేవా నిలయం</span>`);
+      lines.push('  </div>');
+      lines.push('</div>');
+      return lines.join('\n');
+    };
+
     if (sec.blessingPage) {
-      out.push('<div class="page-card">');
-      out.push('  <div style="text-align: center; border-bottom: 2px solid #8b2500; padding-bottom: 6px; margin-top: 4px; margin-bottom: 12px;">');
-      out.push('    <span style="font-size: 16pt; font-weight: 800; color: #8b2500; letter-spacing: 0.5px;">పరిహారములు (Pariharalu)</span>');
+      // Usable page height is 297mm - 26mm margins = 271mm. Reserve room for the title,
+      // the box chrome and (if shown) the contact card, and give the rest to ruled lines,
+      // rounded down to whole 8mm lines, so the box fills the page without spilling over.
+      const reservedMm = 16 + 21 + 6 + (showContactCard ? 50 : 0);
+      const ruledMm = Math.floor((271 - reservedMm) / 8) * 8;
+      const remedies = (options?.pariharaluText || '').replace(/\r\n/g, '\n').trim();
+
+      out.push('<section class="report-section parihara-page">');
+      out.push('  <div class="parihara-title">పరిహారములు (Pariharalu)</div>');
+      out.push('  <div class="parihara-box">');
+      out.push('    <div class="parihara-head">❖ జ్యోతిష్యుల వారి ప్రత్యేక సూచనలు / దైవ పరిహారములు (Astrologer\'s Recommendations & Remedies):</div>');
+      out.push(`    <div class="parihara-text" style="min-height: ${ruledMm}mm;">${this.esc(remedies)}</div>`);
       out.push('  </div>');
-      out.push('  <div style="flex: 1; border: 1.5px dashed #d4af37; border-radius: 8px; background: #fffdf8; padding: 14px 16px; margin-bottom: 12px; display: flex; flex-direction: column;">');
-      out.push('    <div style="font-size: 10pt; font-weight: 700; color: #8b2500; border-bottom: 1px dashed #d4af37; padding-bottom: 6px;">');
-      out.push('      ❖ జ్యోతిష్యుల వారి ప్రత్యేక సూచనలు / దైవ పరిహారములు (Astrologer\'s Recommendations & Remedies):');
-      out.push('    </div>');
-      out.push('    <div style="flex: 1;"></div>');
-      out.push('  </div>');
-      out.push('  <div style="flex-shrink: 0;">');
-      out.push('    <div style="border: 2px solid #8b2500; outline: 1px solid #d4af37; outline-offset: -3px; background: radial-gradient(circle at 50% 20%, #ffffff 0%, #fffcf2 45%, #faedd7 100%); padding: 12px 18px; border-radius: 8px; text-align: center; margin-bottom: 6px; box-shadow: 0 2px 8px rgba(107, 17, 17, 0.05);">');
-      out.push('      <div style="font-size: 13pt; font-weight: 800; color: #8b2500; letter-spacing: 0.5px;">|| శుభం భూయాత్ • సర్వేజనాః సుఖినో భవంతు ||</div>');
-      out.push('      <div style="margin-top: 6px; font-size: 10pt; color: #3e1b00; font-weight: 700; line-height: 1.5;">');
-      out.push('        జాతక పరిశీలన, వివాహ పొంతనలు, వాస్తు నిర్ణయాలు & సంఖ్యాశాస్త్ర సంప్రదింపులకు:<br>');
-      out.push(`        <b style="font-size: 11.5pt; color: #8b2500;">${this.astrologerTitleAndMobile}</b><br>`);
-      out.push(`        కార్యాలయ చిరునామా: <b>${this.astrologerAddress}</b><br>`);
-      out.push(`        <span style="font-size: 9pt; color: #6b1111;"><b>${this.appTitle}</b> — సంపూర్ణ వేద జ్యోతిష సేవా నిలయం</span>`);
-      out.push('      </div>');
-      out.push('    </div>');
-      out.push(makeFooter(currentPageNo++));
-      out.push('  </div>');
-      out.push('</div>');
+      if (showContactCard) out.push(contactCardHtml());
+      out.push('</section>');
+    } else if (showContactCard) {
+      out.push(contactCardHtml());
     }
 
     out.push('</body></html>');

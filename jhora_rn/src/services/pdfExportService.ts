@@ -21,6 +21,7 @@ import { Platform } from 'react-native';
 import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
 import * as FileSystem from 'expo-file-system/legacy';
+import { File } from 'expo-file-system';
 import {
   ChartData,
   AshtakavargaData,
@@ -103,15 +104,10 @@ export class PdfExportService {
     try {
       onStage?.('preparing', 'సమాచారం సిద్ధం చేస్తోంది (Preparing data...)');
 
-      const pageCount = TeluguPdfReportGenerator.countTotalPages(options);
+      const estimatedPages = TeluguPdfReportGenerator.countTotalPages(options);
       const html = TeluguPdfReportGenerator.generateHtml(params, options);
 
-      const rawName = params.chartData.birthData.name || 'Jathaka_Chakram';
-      const safeName = rawName.replace(/[^a-zA-Z0-9_\u0C00-\u0C7F]/g, '_');
-      const timeStamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
-      const fileName = `${safeName}_${pageCount}Pages_${timeStamp}.pdf`;
-
-      onStage?.('generating', `PDF రూపకల్పన జరుగుతోంది (${pageCount} పుటలు)...`);
+      onStage?.('generating', `PDF రూపకల్పన జరుగుతోంది (~${estimatedPages} పుటలు)...`);
 
       // Expo Print: A4 format is 595 x 842 points.
       // base64: false ensures minimal memory footprint even on 25-page reports.
@@ -123,6 +119,17 @@ export class PdfExportService {
       });
 
       onStage?.('saving', 'నివేదికను భద్రపరుస్తోంది (Saving report...)');
+
+      // Sections flow across pages, so the page count is only known once the PDF exists.
+      const pageCount =
+        (await this.countPdfPages(printResult.uri)) ||
+        printResult.numberOfPages ||
+        estimatedPages;
+
+      const rawName = params.chartData.birthData.name || 'Jathaka_Chakram';
+      const safeName = rawName.replace(/[^a-zA-Z0-9_\u0C00-\u0C7F]/g, '_');
+      const timeStamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+      const fileName = `${safeName}_${pageCount}Pages_${timeStamp}.pdf`;
 
       const dir = this.reportDir;
       const dirInfo = await FileSystem.getInfoAsync(dir);
@@ -168,6 +175,26 @@ export class PdfExportService {
     } catch (err: any) {
       onStage?.('error', err?.message || 'PDF Generation Error');
       throw err;
+    }
+  }
+
+  /**
+   * Counts the pages of a generated PDF by scanning its page objects.
+   * Returns 0 if the file cannot be read, so the caller can fall back.
+   */
+  static async countPdfPages(uri: string): Promise<number> {
+    try {
+      const bytes = await new File(uri).bytes();
+      const chunks: string[] = [];
+      const CHUNK = 8192;
+      for (let i = 0; i < bytes.length; i += CHUNK) {
+        chunks.push(String.fromCharCode.apply(null, Array.from(bytes.subarray(i, i + CHUNK))));
+      }
+      const matches = chunks.join('').match(/\/Type\s*\/Page(?![a-zA-Z])/g);
+      return matches ? matches.length : 0;
+    } catch (e: any) {
+      console.warn('[PdfExport] could not count PDF pages:', e?.message || e);
+      return 0;
     }
   }
 

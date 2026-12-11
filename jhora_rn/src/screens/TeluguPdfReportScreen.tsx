@@ -17,7 +17,7 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   StyleSheet,
   Text,
@@ -31,7 +31,7 @@ import {
 } from 'react-native';
 import { useTheme } from '../context/ThemeContext';
 import { useI18n } from '../i18n';
-import { Screen, AppBar, Card, PrimaryButton, SegmentedControl, Chip } from '../components/ui';
+import { Screen, AppBar, Card, PrimaryButton, SegmentedControl, Chip, ThemedTextInput } from '../components/ui';
 import { radius, spacing } from '../theme/tokens';
 import {
   ChartData,
@@ -53,6 +53,12 @@ import {
   PdfPreset,
   PdfSectionOptions,
 } from '../services/teluguPdfReportGenerator';
+import {
+  ReportPreferencesService,
+  ReportContact,
+  ContactPlacement,
+  DEFAULT_REPORT_CONTACT,
+} from '../services/reportPreferencesService';
 import { VedicYoga } from '../services/yogaService';
 import { GocharAnalysis } from '../services/transitService';
 
@@ -100,6 +106,58 @@ export const TeluguPdfReportScreen: React.FC<Props> = ({
   const [stageMessage, setStageMessage] = useState<string>('');
   const [lastSavedReport, setLastSavedReport] = useState<SavedReport | null>(null);
 
+  // Contact card settings (shared by all reports) and Pariharalu text (per horoscope).
+  const [contact, setContact] = useState<ReportContact>(DEFAULT_REPORT_CONTACT);
+  const [showContactEditor, setShowContactEditor] = useState(false);
+  const [pariharaluText, setPariharaluText] = useState('');
+  const prefsLoaded = useRef(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const [savedContact, savedText] = await Promise.all([
+          ReportPreferencesService.getContact(),
+          chartData?.birthData
+            ? ReportPreferencesService.getPariharalu(chartData.birthData)
+            : Promise.resolve(''),
+        ]);
+        if (!cancelled) {
+          setContact(savedContact);
+          setPariharaluText(savedText);
+        }
+      } catch (e: any) {
+        console.error('[TeluguPdfReport] could not load report preferences:', e?.message || e);
+      } finally {
+        prefsLoaded.current = true;
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [chartData?.birthData]);
+
+  /** Saves contact + Pariharalu. A failure is reported but never blocks the PDF. */
+  const persistPreferences = async () => {
+    if (!prefsLoaded.current) return;
+    try {
+      await ReportPreferencesService.saveContact(contact);
+      if (chartData?.birthData) {
+        await ReportPreferencesService.savePariharalu(chartData.birthData, pariharaluText);
+      }
+    } catch (e: any) {
+      console.error('[TeluguPdfReport] could not save report preferences:', e?.message || e);
+      Alert.alert(
+        isTe ? 'సూచన' : 'Notice',
+        isTe ? 'వివరాలు భద్రపరచడం విఫలమైంది. PDF మాత్రం తయారవుతుంది.' : 'Could not save these details. The PDF will still be created.'
+      );
+    }
+  };
+
+  const updateContact = (key: keyof ReportContact, value: string) => {
+    setContact(prev => ({ ...prev, [key]: value }));
+  };
+
   const handlePresetChange = (newPreset: string) => {
     const p = newPreset as PdfPreset;
     setPreset(p);
@@ -127,6 +185,7 @@ export const TeluguPdfReportScreen: React.FC<Props> = ({
 
   const handleExport = async (mode: 'save' | 'share') => {
     setStage('preparing');
+    await persistPreferences();
     try {
       const res = await PdfExportService.createReport(
         {
@@ -140,7 +199,7 @@ export const TeluguPdfReportScreen: React.FC<Props> = ({
           yogas,
           gochar: gochar ?? undefined,
         },
-        { preset, sections },
+        { preset, sections, contact, pariharaluText },
         (s, msg) => {
           setStage(s);
           if (msg) setStageMessage(msg);
@@ -179,11 +238,25 @@ export const TeluguPdfReportScreen: React.FC<Props> = ({
     }
   };
 
+  const presetPages = (p: PdfPreset) => TeluguPdfReportGenerator.countTotalPages({ preset: p });
   const presetOptions = [
-    { key: 'summary', label: isTe ? 'సంక్షిప్త (~10 పు.)' : 'Summary (10p)' },
-    { key: 'standard', label: isTe ? 'ప్రామాణిక (~17 పు.)' : 'Standard (17p)' },
-    { key: 'full', label: isTe ? 'సంపూర్ణ (28 పు.)' : 'Full (28p)' },
+    { key: 'summary', label: isTe ? `సంక్షిప్త (~${presetPages('summary')} పు.)` : `Summary (~${presetPages('summary')}p)` },
+    { key: 'standard', label: isTe ? `ప్రామాణిక (~${presetPages('standard')} పు.)` : `Standard (~${presetPages('standard')}p)` },
+    { key: 'full', label: isTe ? `సంపూర్ణ (~${presetPages('full')} పు.)` : `Full (~${presetPages('full')}p)` },
   ];
+
+  const placementOptions: Array<{ key: ContactPlacement; label: string }> = [
+    { key: 'both', label: isTe ? 'రెండూ' : 'Both' },
+    { key: 'lastPage', label: isTe ? 'చివరి పుట' : 'Last page' },
+    { key: 'footer', label: isTe ? 'ప్రతి పుట అడుగున' : 'Footer' },
+    { key: 'none', label: isTe ? 'చూపవద్దు' : 'Hidden' },
+  ];
+  const placementHint: Record<ContactPlacement, string> = {
+    both: isTe ? 'చివరి పుటలో కార్డు + ప్రతి పుట అడుగున ఫోన్ నంబరు.' : 'Card on the last page and phone in every page footer.',
+    lastPage: isTe ? 'సంప్రదింపు కార్డు చివరి పుటలో మాత్రమే.' : 'Contact card on the last page only.',
+    footer: isTe ? 'ప్రతి పుట అడుగున మాత్రమే (కార్డు ఉండదు).' : 'Only in every page footer (no card).',
+    none: isTe ? 'ఫోన్ నంబరు, చిరునామా PDFలో చూపబడవు.' : 'Phone and address are not shown in the PDF.',
+  };
 
   const sectionItems: Array<{
     key: keyof PdfSectionOptions;
@@ -202,9 +275,9 @@ export const TeluguPdfReportScreen: React.FC<Props> = ({
     { key: 'gocharAnalysis', title: isTe ? '10. ప్రస్తుత గోచారము & ఏలినాటి శని దర్శిని' : '10. Current Transits & Sade Sati', pages: 1 },
     { key: 'dashaOverview', title: isTe ? '11. వింశోత్తరి మహాదశలు & అంతరదశలు (0-40 సం.)' : '11. Mahadashas & Antar (0-40y)', pages: 1 },
     { key: 'dashaAntar40to80', title: isTe ? '12. అంతర్దశల సమగ్ర పట్టిక (40-80+ సం.)' : '12. Antardashas (40-80+y)', pages: 1 },
-    { key: 'pratyantarDashas', title: isTe ? '13. ప్రత్యంతర దశలు (Level 3 - 3 పుటలు)' : '13. Pratyantar Dashas (L3 - 3p)', pages: 3 },
-    { key: 'sookshmaDashas', title: isTe ? '14. సూక్ష్మ దశల విశ్లేషణ (Level 4 - 2 పుటలు)' : '14. Sookshma Dashas (L4 - 2p)', pages: 2 },
-    { key: 'pranaDashas', title: isTe ? '15. సమగ్ర ప్రాణ దశలు (Level 5 - 10 పుటలు)' : '15. Prana Dashas (L5 - 10p)', pages: 10 },
+    { key: 'pratyantarDashas', title: isTe ? '13. ప్రత్యంతర దశలు (Level 3)' : '13. Pratyantar Dashas (L3)', pages: 2 },
+    { key: 'sookshmaDashas', title: isTe ? '14. సూక్ష్మ దశల విశ్లేషణ (Level 4)' : '14. Sookshma Dashas (L4)', pages: 1 },
+    { key: 'pranaDashas', title: isTe ? '15. సమగ్ర ప్రాణ దశలు (Level 5)' : '15. Prana Dashas (L5)', pages: 5 },
     { key: 'blessingPage', title: isTe ? '16. పరిహారాలు (Pariharalu)' : '16. Pariharalu (Remedies)', pages: 1 },
   ];
 
@@ -216,7 +289,11 @@ export const TeluguPdfReportScreen: React.FC<Props> = ({
         onBack={onBack}
       />
 
-      <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
+      <ScrollView
+        contentContainerStyle={styles.scrollContent}
+        showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+      >
         {/* Profile Card & Astrological Snapshot */}
         <Card style={styles.profileCard}>
           <View style={styles.profileHeader}>
@@ -282,15 +359,15 @@ export const TeluguPdfReportScreen: React.FC<Props> = ({
                   : '✦ Standard Report: All 16 divisional charts, Bhava Sputa, Shadbala, and up to Level 4 Sookshma Dashas.')}
               {preset === 'full' &&
                 (isTe
-                  ? `✦ సంపూర్ణ నివేదిక: పూర్తి ${calculatedTotalPages} పుటల సమగ్ర వేద జ్యోతిష గ్రంథం, 80 సంవత్సరాల సమగ్ర ప్రాణ దశలతో (Level 5).`
-                  : `✦ Full Complete Report: Comprehensive ${calculatedTotalPages}-page report including all 10 stages of Level 5 Prana Dashas.`)}
+                  ? `✦ సంపూర్ణ నివేదిక: సుమారు ${calculatedTotalPages} పుటల సమగ్ర వేద జ్యోతిష గ్రంథం, 80 సంవత్సరాల సమగ్ర ప్రాణ దశలతో (Level 5).`
+                  : `✦ Full Complete Report: Comprehensive ~${calculatedTotalPages}-page report including all 10 stages of Level 5 Prana Dashas.`)}
             </Text>
 
             <View style={styles.totalBadgeRow}>
               <Text style={[styles.totalEstimateText, { color: colors.primaryDark }]}>
-                {isTe ? 'మొత్తం పుటల అంచనా: ' : 'Total Pages: '}
+                {isTe ? 'మొత్తం పుటల అంచనా: ' : 'Estimated Pages: '}
                 <Text style={{ fontWeight: '800' }}>
-                  {calculatedTotalPages} {isTe ? 'పుటలు' : 'Pages'}
+                  ~{calculatedTotalPages} {isTe ? 'పుటలు' : 'Pages'}
                 </Text>
               </Text>
             </View>
@@ -331,7 +408,9 @@ export const TeluguPdfReportScreen: React.FC<Props> = ({
                       {item.title}
                     </Text>
                     <Text style={[styles.switchPageBadge, { color: colors.textMuted }]}>
-                      {item.pages} {isTe ? 'పుట' : 'page'}{item.pages > 1 ? 'లు' : ''}
+                      {item.key === 'blessingPage'
+                        ? (isTe ? 'ప్రత్యేక పుట' : 'own page')
+                        : `${item.pages > 1 ? '~' + item.pages : '≤1'} ${isTe ? 'పుట' : 'page'}${item.pages > 1 ? (isTe ? 'లు' : 's') : ''}`}
                     </Text>
                   </View>
                   <Switch
@@ -342,6 +421,100 @@ export const TeluguPdfReportScreen: React.FC<Props> = ({
                   />
                 </View>
               ))}
+            </View>
+          )}
+        </Card>
+
+        {/* Pariharalu (remedies) text, saved per horoscope */}
+        {sections.blessingPage && (
+          <Card style={styles.customizerCard}>
+            <Text style={[styles.sectionTitle, { color: colors.primary }]}>
+              {isTe ? 'పరిహారములు (PDF చివరి పుట)' : 'Pariharalu (last PDF page)'}
+            </Text>
+            <ThemedTextInput
+              value={pariharaluText}
+              onChangeText={setPariharaluText}
+              onBlur={persistPreferences}
+              multiline
+              placeholder={isTe ? 'ఈ జాతకునికి పరిహారములు, సూచనలు ఇక్కడ వ్రాయండి...' : 'Type remedies and advice for this person...'}
+              hint={isTe
+                ? 'ఈ జాతకంతో భద్రపరచబడుతుంది. ఖాళీగా ఉంటే, చేతితో వ్రాయడానికి గీతలు మాత్రమే ముద్రించబడతాయి.'
+                : 'Saved with this horoscope. If left empty, only ruled lines are printed for handwriting.'}
+              style={styles.multilineInput}
+            />
+          </Card>
+        )}
+
+        {/* Astrologer contact card settings, remembered on the phone */}
+        <Card style={styles.customizerCard}>
+          <TouchableOpacity
+            style={styles.customizerHeader}
+            onPress={() => setShowContactEditor(!showContactEditor)}
+            activeOpacity={0.7}
+          >
+            <View style={styles.switchInfo}>
+              <Text style={[styles.customizerTitle, { color: colors.text }]}>
+                {isTe ? 'సంప్రదింపు కార్డు' : 'Contact Card'}
+              </Text>
+              <Text style={[styles.customizerSub, { color: colors.textSecondary }]}>
+                {placementHint[contact.placement]}
+              </Text>
+            </View>
+            <Text style={[styles.chevronText, { color: colors.gold }]}>
+              {showContactEditor ? '▲' : '▼'}
+            </Text>
+          </TouchableOpacity>
+
+          <SegmentedControl
+            options={placementOptions}
+            selectedKey={contact.placement}
+            onSelect={key => setContact(prev => ({ ...prev, placement: key as ContactPlacement }))}
+            scrollable
+            style={styles.segmentedCtrl}
+          />
+
+          {showContactEditor && (
+            <View style={styles.sectionsList}>
+              <ThemedTextInput
+                label={isTe ? 'బిరుదు' : 'Title'}
+                value={contact.title}
+                onChangeText={v => updateContact('title', v)}
+                onBlur={persistPreferences}
+              />
+              <ThemedTextInput
+                label={isTe ? 'పేరు' : 'Name'}
+                value={contact.name}
+                onChangeText={v => updateContact('name', v)}
+                onBlur={persistPreferences}
+              />
+              <ThemedTextInput
+                label={isTe ? 'ఫోన్ నంబరు' : 'Phone'}
+                value={contact.phone}
+                onChangeText={v => updateContact('phone', v)}
+                onBlur={persistPreferences}
+                keyboardType="phone-pad"
+              />
+              <ThemedTextInput
+                label={isTe ? 'చిరునామా' : 'Address'}
+                value={contact.address}
+                onChangeText={v => updateContact('address', v)}
+                onBlur={persistPreferences}
+                multiline
+              />
+              <ThemedTextInput
+                label={isTe ? 'కార్యాలయం పేరు' : 'Office name'}
+                value={contact.officeName}
+                onChangeText={v => updateContact('officeName', v)}
+                onBlur={persistPreferences}
+              />
+              <TouchableOpacity
+                onPress={() => setContact({ ...DEFAULT_REPORT_CONTACT, placement: contact.placement })}
+                activeOpacity={0.7}
+              >
+                <Text style={[styles.customizerSub, { color: colors.primary, marginTop: spacing.sm }]}>
+                  {isTe ? '↺ అసలు వివరాలు పునరుద్ధరించండి' : '↺ Restore default details'}
+                </Text>
+              </TouchableOpacity>
             </View>
           )}
         </Card>
@@ -383,7 +556,7 @@ export const TeluguPdfReportScreen: React.FC<Props> = ({
       <View style={[styles.bottomBar, { backgroundColor: colors.surface, borderTopColor: colors.border }]}>
         <View style={styles.bottomBarRow}>
           <PrimaryButton
-            title={isTe ? `ఫోన్‌కు భద్రపరచండి (${calculatedTotalPages} పుటలు)` : `Save to Phone (${calculatedTotalPages}p)`}
+            title={isTe ? `ఫోన్‌కు భద్రపరచండి (~${calculatedTotalPages} పుటలు)` : `Save to Phone (~${calculatedTotalPages}p)`}
             onPress={() => handleExport('save')}
             variant="gold"
             style={styles.mainSaveBtn}
@@ -557,6 +730,11 @@ const styles = StyleSheet.create({
   switchTitle: {
     fontSize: 13,
     fontWeight: '600',
+  },
+  multilineInput: {
+    minHeight: 120,
+    textAlignVertical: 'top',
+    alignSelf: 'stretch',
   },
   switchPageBadge: {
     fontSize: 11,
