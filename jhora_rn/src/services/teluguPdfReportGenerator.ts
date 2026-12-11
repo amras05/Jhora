@@ -300,7 +300,7 @@ export class TeluguPdfReportGenerator {
     // Fixed elements repeat on every printed page: this draws the gold page border.
     out.push('  .page-frame { position: fixed; top: -4mm; bottom: -4mm; left: -4mm; right: -4mm; border: 1.5px solid #d4af37; pointer-events: none; }');
     out.push('  .report-section { break-inside: auto; }');
-    out.push('  .group-banner { display: flex; justify-content: center; border-bottom: 1.2px solid #d4af37; background: #fffbf0; padding: 3px 6px; margin: 8px 0 4px 0; font-size: 8.5pt; font-weight: 700; color: #6b1111; break-after: avoid; page-break-after: avoid; }');
+    out.push('  .group-banner { display: flex; justify-content: center; border-top: 1.5px solid #d4af37; border-bottom: 1.5px solid #d4af37; background: #fdecc8; padding: 4px 6px; margin: 10px 0 4px 0; font-size: 10pt; font-weight: 800; color: #6b1111; break-after: avoid; page-break-after: avoid; }');
     out.push('  .main-header { text-align: center; border: 1.5px solid #8b2500; outline: 1px solid #d4af37; outline-offset: -3px; background: radial-gradient(circle at 50% 20%, #ffffff 0%, #fffcf2 45%, #faedd7 100%); padding: 8px 12px 6px 12px; border-radius: 6px; margin-bottom: 8px; box-shadow: 0 2px 8px rgba(107, 17, 17, 0.06); }');
     out.push('  .top-blessing-row { display: flex; justify-content: center; align-items: center; gap: 8px; margin-bottom: 2px; }');
     out.push('  .top-blessing { font-size: 11.5pt; font-weight: 800; color: #8b2500; margin: 0; letter-spacing: 0.5px; }');
@@ -313,7 +313,8 @@ export class TeluguPdfReportGenerator {
     out.push('  .scholar-pill { display: inline-block; background: #6b1111; color: #ffffff; padding: 2px 10px; border-radius: 12px; font-size: 9.5pt; font-weight: 800; margin-top: 3px; letter-spacing: 0.2px; }');
     out.push('  .sloka-box { margin-top: 5px; font-size: 8.5pt; font-weight: 700; color: #6b1111; border-top: 1px dashed #d4af37; padding-top: 4px; line-height: 1.3; font-style: normal; }');
     out.push('  .sub-header { display: flex; justify-content: space-between; align-items: center; border-bottom: 1.2px solid #d4af37; background: #fffbf0; padding: 3px 6px; margin-bottom: 5px; font-size: 8pt; font-weight: 700; color: #6b1111; }');
-    out.push('  .section-title { font-size: 9.5pt; font-weight: 700; color: #6b1111; background: #fdecc8; padding: 3px 6px; border-left: 4px solid #6b1111; border-radius: 2px; margin: 5px 0 3px 0; }');
+    // Highlighted section titles: solid maroon band, white text, gold edge, so each section is easy to find.
+    out.push('  .section-title { font-size: 10.5pt; font-weight: 800; color: #ffffff; background: linear-gradient(90deg, #5a0e0e 0%, #8b2500 70%, #b45309 100%); padding: 4px 8px; border-left: 5px solid #d4af37; border-bottom: 1.5px solid #d4af37; border-radius: 3px; margin: 9px 0 5px 0; letter-spacing: 0.3px; box-shadow: 0 1px 2px rgba(107, 17, 17, 0.25); }');
     out.push('  .grid-2 { display: flex; gap: 8px; }');
     out.push('  .grid-2 > div { flex: 1; }');
     out.push('  table.data-table { width: 100%; border-collapse: collapse; margin: 2px 0 4px 0; font-size: 7.8pt; }');
